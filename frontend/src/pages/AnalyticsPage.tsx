@@ -307,7 +307,7 @@ export const AnalyticsPage: React.FC = () => {
                 <Typography variant="body2" color="text.secondary">Total Pages</Typography>
                 <Typography variant="h4">{loading ? '...' : pageHealth.length}</Typography>
               </Box>
-              <WebIcon sx={{ fontSize: 40, color: '#1976d2', opacity: 0.7 }} />
+              <WebIcon sx={{ fontSize: 40, color: '#2563eb', opacity: 0.7 }} />
             </Box>
           </Paper>
         </Box>
@@ -415,7 +415,7 @@ export const AnalyticsPage: React.FC = () => {
       <Box sx={{ mb: 4 }}>
         <Paper sx={{ p: 3 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-            <TimelineIcon sx={{ mr: 1, color: '#1976d2' }} />
+            <TimelineIcon sx={{ mr: 1, color: '#2563eb' }} />
             <Typography variant="h6">Page Change Frequency (Last 30 Days)</Typography>
           </Box>
           

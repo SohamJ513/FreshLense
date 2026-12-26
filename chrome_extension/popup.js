@@ -1,3 +1,7 @@
+// For the live app, change these two and host_permissions in manifest.json
+const API_URL = 'http://localhost:8000';
+const DASHBOARD_URL = 'http://localhost:3000';
+
 document.addEventListener('DOMContentLoaded', () => {
   // Get all our UI elements
   const loginForm = document.getElementById('login-form');
@@ -7,6 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Login form elements
   const emailInput = document.getElementById('email');
   const passwordInput = document.getElementById('password');
+  const codeInput = document.getElementById('code');
   const loginButton = document.getElementById('loginButton');
   
   // Tracker UI elements
@@ -67,12 +72,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // 3. Call our backend endpoint
         try {
-          const response = await fetch(`http://localhost:8000/api/pages/by-url?url=${encodeURIComponent(currentUrl)}`, {
+          const response = await fetch(`${API_URL}/api/pages/by-url?url=${encodeURIComponent(currentUrl)}`, {
             method: 'GET',
             headers: { 'Authorization': `Bearer ${result.token}` }
           });
 
-          if (response.status === 404) {
+          if (response.status === 401) {
+            handleLogout();
+          } else if (response.status === 404) {
             // 404 means "Not Found" -> GOOD! We can track it.
             messageEl.textContent = 'Ready to track this page.';
             trackButton.textContent = 'Track This Page';
@@ -105,29 +112,35 @@ document.addEventListener('DOMContentLoaded', () => {
   async function handleLogin() {
     const email = emailInput.value;
     const password = passwordInput.value;
-    if (!email || !password) return;
-    
-    const formData = new URLSearchParams();
-    formData.append('username', email);
-    formData.append('password', password);
+    const code = codeInput.value.trim();
+    const waitingForCode = codeInput.style.display !== 'none';
+    if (!email || !password || (waitingForCode && !code)) return;
 
     try {
-      const response = await fetch('http://localhost:8000/api/auth/login', {
+      const { mfa_session_token } = await chrome.storage.local.get(['mfa_session_token']);
+      const response = await fetch(`${API_URL}/api/auth/${waitingForCode ? 'verify-mfa' : 'login'}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(waitingForCode
+          ? { email, mfa_code: code, remember_for_day: true }
+          : { email, password, mfa_session_token }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Login failed');
 
-      // ----------------------------------------------------
-      // THIS IS THE FIXED LINE
-      // ----------------------------------------------------
-      chrome.storage.local.set({ token: data.access_token }, () => {
-        showTrackerUI(); // Switch to the main UI
-      });
-      // ----------------------------------------------------
+      if (data.requires_mfa) {
+        codeInput.style.display = 'block';
+        codeInput.focus();
+        return;
+      }
 
+      const saved = { token: data.access_token };
+      if (data.mfa_session_token) saved.mfa_session_token = data.mfa_session_token;
+      await chrome.storage.local.set(saved);
+      passwordInput.value = '';
+      codeInput.value = '';
+      codeInput.style.display = 'none';
+      showTrackerUI();
     } catch (error) {
       alert(`Login Error: ${error.message}`);
     }
@@ -150,7 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       try {
-        const response = await fetch('http://localhost:8000/api/pages', {
+        const response = await fetch(`${API_URL}/api/pages`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -177,7 +190,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function handleGoToDashboard() {
-    chrome.tabs.create({ url: 'http://localhost:3000' });
+    chrome.tabs.create({ url: DASHBOARD_URL });
   }
 
   // --- Run on start ---

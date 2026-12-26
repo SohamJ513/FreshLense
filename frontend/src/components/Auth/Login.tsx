@@ -103,7 +103,6 @@ const Login: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(theme.palette.secondary.main, 0.05)} 100%)`,
             py: 4,
           }}
         >
@@ -118,7 +117,7 @@ const Login: React.FC = () => {
                   width: 60,
                   height: 60,
                   borderRadius: 3,
-                  background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                  background: theme.palette.primary.main,
                   color: 'white',
                   fontWeight: 'bold',
                   fontSize: '1.5rem',
@@ -133,7 +132,7 @@ const Login: React.FC = () => {
                 fontWeight="800"
                 gutterBottom
                 sx={{
-                  background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                  background: theme.palette.primary.main,
                   backgroundClip: 'text',
                   WebkitBackgroundClip: 'text',
                   color: 'transparent',
@@ -165,7 +164,6 @@ const Login: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(theme.palette.secondary.main, 0.05)} 100%)`,
           py: 4,
         }}
       >
@@ -180,7 +178,7 @@ const Login: React.FC = () => {
                 width: 60,
                 height: 60,
                 borderRadius: 3,
-                background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                background: theme.palette.primary.main,
                 color: 'white',
                 fontWeight: 'bold',
                 fontSize: '1.5rem',
@@ -195,7 +193,7 @@ const Login: React.FC = () => {
               fontWeight="800"
               gutterBottom
               sx={{
-                background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                background: theme.palette.primary.main,
                 backgroundClip: 'text',
                 WebkitBackgroundClip: 'text',
                 color: 'transparent',
@@ -209,23 +207,13 @@ const Login: React.FC = () => {
           </Box>
 
           <Paper
-            elevation={8}
+            variant="outlined"
             sx={{
               padding: 4,
-              borderRadius: 4,
-              border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+              borderRadius: 2,
               background: 'white',
               position: 'relative',
               overflow: 'hidden',
-              '&::before': {
-                content: '""',
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                height: 4,
-                background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
-              },
             }}
           >
             {error && (
@@ -317,7 +305,7 @@ const Login: React.FC = () => {
                   borderRadius: 3,
                   fontSize: '1.1rem',
                   fontWeight: 600,
-                  background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                  background: theme.palette.primary.main,
                   boxShadow: `0 4px 15px ${alpha(theme.palette.primary.main, 0.3)}`,
                   '&:hover': {
                     transform: 'translateY(-1px)',
@@ -385,7 +373,7 @@ const Login: React.FC = () => {
           {/* Footer Links */}
           <Box sx={{ textAlign: 'center', mt: 3 }}>
             <Typography variant="body2" color="text.secondary">
-              © 2024 FreshLense. All rights reserved.
+              © {new Date().getFullYear()} FreshLense. All rights reserved.
             </Typography>
           </Box>
         </Box>

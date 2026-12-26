@@ -89,9 +89,9 @@ const Navbar: React.FC = () => {
   };
 
   const navItems = [
-    { path: '/dashboard', label: 'Dashboard', icon: <DashboardIcon sx={{ mr: 0.5, fontSize: 18 }} /> },
-    { path: '/analytics', label: 'Analytics', icon: <AnalyticsIcon sx={{ mr: 0.5, fontSize: 18 }} /> },
-    { path: '/fact-check-direct', label: 'Direct Fact Check', icon: <FactCheckIcon sx={{ mr: 0.5, fontSize: 18 }} /> },
+    { path: '/dashboard', label: 'Dashboard', icon: <DashboardIcon sx={{ mr: { xs: 0, md: 0.75 }, fontSize: 20 }} /> },
+    { path: '/analytics', label: 'Analytics', icon: <AnalyticsIcon sx={{ mr: { xs: 0, md: 0.75 }, fontSize: 20 }} /> },
+    { path: '/fact-check-direct', label: 'Direct Fact Check', icon: <FactCheckIcon sx={{ mr: { xs: 0, md: 0.75 }, fontSize: 20 }} /> },
   ];
 
   // Get user's initial for avatar
@@ -104,13 +104,13 @@ const Navbar: React.FC = () => {
           position="sticky" 
           elevation={0}
           sx={{
-            bgcolor: '#1976d2',
+            bgcolor: 'background.paper',
+            color: 'text.primary',
             borderBottom: '1px solid',
-            borderColor: alpha('#ffffff', 0.1),
-            backdropFilter: 'blur(0px)',
+            borderColor: 'divider',
           }}
         >
-          <Toolbar sx={{ px: { xs: 2, sm: 3 } }}>
+          <Toolbar sx={{ px: { xs: 1, sm: 3 }, gap: { xs: 0.5, sm: 0 } }}>
             {/* Logo/Brand */}
             <Typography 
               variant="h6" 
@@ -119,7 +119,7 @@ const Navbar: React.FC = () => {
               sx={{ 
                 flexGrow: 1, 
                 textDecoration: 'none', 
-                color: 'white',
+                color: 'primary.main',
                 fontWeight: 700,
                 letterSpacing: '-0.5px',
                 fontSize: '1.25rem',
@@ -132,67 +132,55 @@ const Navbar: React.FC = () => {
               FreshLense
             </Typography>
             
-            {/* Navigation Links */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 2 }}>
-              {navItems.map((item) => (
-                <Button 
-                  key={item.path}
-                  color="inherit" 
-                  component={Link}
-                  to={item.path}
-                  variant={location.pathname === item.path ? 'contained' : 'text'}
-                  startIcon={item.icon}
-                  sx={{ 
-                    backgroundColor: location.pathname === item.path ? alpha('#ffffff', 0.15) : 'transparent',
-                    border: 'none',
-                    color: 'white',
-                    borderRadius: 2,
-                    px: 2,
-                    py: 0.75,
-                    fontWeight: location.pathname === item.path ? 600 : 500,
-                    '&:hover': {
-                      backgroundColor: alpha('#ffffff', 0.1),
-                    },
-                    transition: 'all 0.2s ease',
-                  }}
-                >
-                  {item.label}
-                </Button>
-              ))}
+            {/* Navigation Links: icons only on phones */}
+            <Box component="nav" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, md: 1 }, mr: { xs: 0, md: 2 } }}>
+              {navItems.map((item) => {
+                const active = location.pathname === item.path;
+                return (
+                  <Button
+                    key={item.path}
+                    component={Link}
+                    to={item.path}
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
+                    sx={{
+                      minWidth: 44,
+                      px: { xs: 1, md: 1.5 },
+                      color: active ? 'primary.main' : 'text.secondary',
+                      bgcolor: active ? alpha('#2563eb', 0.08) : 'transparent',
+                    }}
+                  >
+                    {item.icon}
+                    <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>{item.label}</Box>
+                  </Button>
+                );
+              })}
             </Box>
 
             {/* User Section */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <Button
                 onClick={handleUserMenuClick}
-                sx={{
-                  color: 'white',
-                  textTransform: 'none',
-                  borderRadius: 2,
-                  px: 1.5,
-                  py: 0.5,
-                  '&:hover': {
-                    backgroundColor: alpha('#ffffff', 0.1),
-                  },
-                }}
+                aria-label="Account menu"
+                sx={{ color: 'text.primary', minWidth: 44, px: { xs: 0.5, sm: 1.5 } }}
               >
                 <Avatar
                   sx={{
                     width: 32,
                     height: 32,
-                    bgcolor: alpha('#ffffff', 0.2),
+                    bgcolor: 'primary.main',
                     color: 'white',
                     fontSize: '0.875rem',
                     fontWeight: 600,
-                    mr: 1,
+                    mr: { xs: 0, sm: 1 },
                   }}
                 >
                   {userInitial}
                 </Avatar>
-                <Typography variant="body2" sx={{ fontWeight: 500, mr: 0.5 }}>
+                <Typography variant="body2" sx={{ fontWeight: 500, mr: 0.5, display: { xs: 'none', sm: 'block' } }}>
                   {user?.email?.split('@')[0]}
                 </Typography>
-                <KeyboardArrowDownIcon sx={{ fontSize: 18, opacity: 0.7 }} />
+                <KeyboardArrowDownIcon sx={{ fontSize: 18, opacity: 0.7, display: { xs: 'none', sm: 'block' } }} />
               </Button>
             </Box>
           </Toolbar>
@@ -220,7 +208,7 @@ const Navbar: React.FC = () => {
         }}
       >
         <Box sx={{ px: 2, py: 1.5, bgcolor: '#fafafa' }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: '#1976d2' }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: '#2563eb' }}>
             {user?.email}
           </Typography>
           <Typography variant="caption" color="text.secondary">
@@ -257,7 +245,7 @@ const Navbar: React.FC = () => {
         PaperProps={{
           sx: {
             borderRadius: 2,
-            minWidth: 380,
+            width: { sm: 400 },
             overflow: 'hidden',
           }
         }}
@@ -284,8 +272,8 @@ const Navbar: React.FC = () => {
               borderColor: '#e0e0e0',
               color: '#757575',
               '&:hover': {
-                borderColor: '#1976d2',
-                backgroundColor: alpha('#1976d2', 0.02),
+                borderColor: '#2563eb',
+                backgroundColor: alpha('#2563eb', 0.02),
               },
             }}
           >

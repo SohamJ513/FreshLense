@@ -1,108 +1,12 @@
 // frontend/src/components/Dashboard/Dashboard.tsx
 import React, { useState, useEffect } from 'react';
-import { 
-  Typography, 
-  Box, 
-  Alert, 
-  CircularProgress, 
-  Snackbar,
-  Paper,
-  Button,
-  Fade,
-  Zoom,
-  alpha,
-  Card,
-  CardContent,
-} from '@mui/material';
-import {
-  Add as AddIcon,
-  Schedule as ScheduleIcon,
-  Dashboard as DashboardIcon,
-  Refresh as RefreshIcon,
-  Security as SecurityIcon,
-  FactCheck as FactCheckIcon,
-  PlayArrow as PlayArrowIcon,
-} from '@mui/icons-material';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Typography, Box, Alert, CircularProgress, Snackbar, Paper, Button, Skeleton } from '@mui/material';
+import { Add as AddIcon, Refresh as RefreshIcon } from '@mui/icons-material';
 import { pagesAPI, TrackedPage, crawlAPI, UpdatedPageResponse } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import AddPageForm from './AddPageForm';
 import PageList from './PageList';
-
-// Quick Action Card Component - Fixed height
-const QuickActionCard: React.FC<{
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-  color: string;
-  onClick: () => void;
-  delay?: number;
-}> = ({ icon, title, description, color, onClick, delay = 0 }) => {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, delay }}
-      whileHover={{ y: -5, transition: { duration: 0.2 } }}
-      style={{ height: '100%', flex: 1, minWidth: 200 }}
-    >
-      <Card
-        elevation={0}
-        sx={{
-          height: '100%',
-          cursor: 'pointer',
-          borderRadius: 2,
-          border: '1px solid',
-          borderColor: '#e0e0e0',
-          transition: 'all 0.3s ease',
-          display: 'flex',
-          flexDirection: 'column',
-          '&:hover': {
-            boxShadow: '0 8px 16px rgba(0,0,0,0.1)',
-            '& .action-icon': {
-              transform: 'scale(1.1)',
-              backgroundColor: alpha(color, 0.15),
-            },
-          },
-        }}
-        onClick={onClick}
-      >
-        <CardContent sx={{ p: 3, textAlign: 'center', flex: 1, display: 'flex', flexDirection: 'column' }}>
-          <Box
-            className="action-icon"
-            sx={{
-              width: 56,
-              height: 56,
-              borderRadius: 2,
-              backgroundColor: alpha(color, 0.1),
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-              transition: 'all 0.3s ease',
-              color: color,
-            }}
-          >
-            {icon}
-          </Box>
-          <Typography variant="h6" fontWeight="bold" sx={{ mb: 1 }}>
-            {title}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ 
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-          }}>
-            {description}
-          </Typography>
-        </CardContent>
-      </Card>
-    </motion.div>
-  );
-};
 
 const Dashboard: React.FC = () => {
   const [pages, setPages] = useState<TrackedPage[]>([]);
@@ -316,387 +220,110 @@ const Dashboard: React.FC = () => {
   const pagesWithChanges = pages.filter(p => p.last_change_detected).length;
   const pendingPages = pages.filter(p => !p.last_checked).length;
 
-  if (authLoading) {
+  if (authLoading || loading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh">
-        <Fade in timeout={1000}>
-          <Box textAlign="center">
-            <CircularProgress size={60} thickness={4} sx={{ color: '#1976d2' }} />
-            <Typography variant="h6" sx={{ mt: 3, color: 'text.secondary', fontWeight: 500 }}>
-              Loading your dashboard...
-            </Typography>
-          </Box>
-        </Fade>
+      <Box aria-busy="true" aria-label="Loading your pages">
+        <Skeleton variant="text" width={220} height={48} />
+        <Skeleton variant="rounded" height={96} sx={{ my: 3 }} />
+        <Skeleton variant="rounded" height={260} />
       </Box>
     );
   }
 
   if (!isAuthenticated) {
     return (
-      <Fade in>
-        <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1976d2' }}>
-          <Paper elevation={0} sx={{ p: 6, maxWidth: 500, textAlign: 'center', borderRadius: 2 }}>
-            <SecurityIcon sx={{ fontSize: 80, color: '#1976d2', mb: 2 }} />
-            <Typography variant="h5" gutterBottom fontWeight="bold">
-              Authentication Required
-            </Typography>
-            <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-              Please login to access your dashboard and monitor your web pages.
-            </Typography>
-            <Button 
-              variant="contained" 
-              size="large"
-              onClick={() => navigate('/login')}
-              sx={{ 
-                background: '#1976d2',
-                px: 4,
-                '&:hover': {
-                  background: '#1565c0',
-                  transform: 'translateY(-2px)',
-                  boxShadow: '0 10px 20px rgba(25, 118, 210, 0.3)',
-                },
-                transition: 'all 0.3s ease',
-              }}
-            >
-              Go to Login
-            </Button>
-          </Paper>
-        </Box>
-      </Fade>
-    );
-  }
-
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh" sx={{ bgcolor: '#f5f5f5' }}>
-        <Fade in timeout={1000}>
-          <Box textAlign="center">
-            <CircularProgress size={60} thickness={4} sx={{ color: '#1976d2' }} />
-            <Typography variant="h6" sx={{ mt: 3, color: 'text.secondary', fontWeight: 500 }}>
-              Loading your monitored pages...
-            </Typography>
-          </Box>
-        </Fade>
+      <Box sx={{ py: 8, textAlign: 'center' }}>
+        <Typography variant="h5" gutterBottom>Please sign in</Typography>
+        <Typography color="text.secondary" sx={{ mb: 3 }}>Sign in to see the pages you are watching.</Typography>
+        <Button variant="contained" onClick={() => navigate('/login')}>Sign in</Button>
       </Box>
     );
   }
+
+  const stats = [
+    { label: 'Pages', value: pages.length },
+    { label: 'Active', value: activePages },
+    { label: 'With changes', value: pagesWithChanges },
+    { label: 'Not checked yet', value: pendingPages },
+  ];
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#f5f5f5' }}>
-      {/* Hero Section */}
-      <Box
-        sx={{
-          background: '#1976d2',
-          color: 'white',
-          pt: 4,
-          pb: 4,
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <Box sx={{ maxWidth: 1200, mx: 'auto', px: 3, position: 'relative', zIndex: 1 }}>
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <Typography variant="h4" gutterBottom fontWeight="bold" sx={{ fontSize: { xs: '1.75rem', md: '2rem' } }}>
-              Dashboard
-            </Typography>
-            <Typography variant="subtitle1" sx={{ opacity: 0.9 }}>
-              Monitor and track changes to your web pages in real-time
-            </Typography>
-          </motion.div>
+    <Box>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, mb: 3 }}>
+        <Box sx={{ flex: '1 1 240px' }}>
+          <Typography variant="h4" component="h1">Your pages</Typography>
+          <Typography color="text.secondary">Pages you are watching for changes.</Typography>
         </Box>
-      </Box>
-
-      {/* Main Content */}
-      <Box sx={{ maxWidth: 1200, mx: 'auto', px: 3, mt: 4 }}>
-        {error && (
-          <Fade in>
-            <Alert 
-              severity="error" 
-              sx={{ mb: 3, borderRadius: 2 }}
-              onClose={() => setError('')}
-            >
-              {error}
-            </Alert>
-          </Fade>
-        )}
-
-        {/* Add New Page Section */}
-        <Fade in timeout={800}>
-          <Paper
-            elevation={0}
-            sx={{
-              mb: 4,
-              borderRadius: 2,
-              overflow: 'visible',
-              border: '1px solid',
-              borderColor: '#e0e0e0',
-              bgcolor: 'white',
-            }}
-          >
-            <Box
-              sx={{
-                p: 3,
-                bgcolor: '#fafafa',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexDirection: { xs: 'column', sm: 'row' },
-                gap: 3,
-              }}
-            >
-              <Box sx={{ flex: 1 }}>
-                <Typography variant="h6" fontWeight="bold" sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                  <AddIcon sx={{ color: '#1976d2' }} />
-                  Add New Page to Monitor
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Start tracking any web page for content changes
-                </Typography>
-              </Box>
-              {!showAddForm && (
-                <Button
-                  variant="contained"
-                  onClick={() => setShowAddForm(true)}
-                  startIcon={<AddIcon />}
-                  sx={{
-                    background: '#1976d2',
-                    borderRadius: 2,
-                    px: 4,
-                    py: 1,
-                    minWidth: 130,
-                    whiteSpace: 'nowrap',
-                    '&:hover': {
-                      background: '#1565c0',
-                      transform: 'translateY(-2px)',
-                      boxShadow: '0 10px 20px rgba(25, 118, 210, 0.3)',
-                    },
-                    transition: 'all 0.3s ease',
-                  }}
-                >
-                  Add Page
-                </Button>
-              )}
-            </Box>
-            <AnimatePresence>
-              {showAddForm && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.3 }}
-                >
-                  <Box sx={{ p: 3, borderTop: '1px solid', borderColor: '#e0e0e0', bgcolor: 'white' }}>
-                    <AddPageForm onPageAdded={handlePageAdded} onCancel={() => setShowAddForm(false)} />
-                  </Box>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </Paper>
-        </Fade>
-
-        {/* Summary Stats Row */}
         {pages.length > 0 && (
-          <Box sx={{ 
-            display: 'flex', 
-            gap: 3, 
-            mb: 4, 
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            p: 3,
-            bgcolor: 'white',
-            borderRadius: 2,
-            border: '1px solid',
-            borderColor: '#e0e0e0',
-          }}>
-            <Box sx={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <Box sx={{ minWidth: '90px' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                  Total Pages
-                </Typography>
-                <Typography variant="h4" fontWeight="bold" color="#1976d2">{pages.length}</Typography>
-              </Box>
-              <Box sx={{ minWidth: '90px' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                  Active
-                </Typography>
-                <Typography variant="h4" fontWeight="bold" color="#2e7d32">{activePages}</Typography>
-              </Box>
-              <Box sx={{ minWidth: '90px' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                  Changes
-                </Typography>
-                <Typography variant="h4" fontWeight="bold" color="#ed6c02">{pagesWithChanges}</Typography>
-              </Box>
-              <Box sx={{ minWidth: '90px' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-                  Pending
-                </Typography>
-                <Typography variant="h4" fontWeight="bold" color="#9c27b0">{pendingPages}</Typography>
-              </Box>
-            </Box>
-            <Button
-              size="small"
-              startIcon={<RefreshIcon />}
-              onClick={fetchPages}
-              sx={{ color: '#757575' }}
-            >
-              Refresh
-            </Button>
-          </Box>
-        )}
-
-        {/* Quick Actions Panel - Equal height cards */}
-        <Box sx={{ mb: 4 }}>
-          <Typography variant="h6" fontWeight="bold" sx={{ mb: 2.5, color: '#424242' }}>
-            Quick Actions
-          </Typography>
-          <Box sx={{ 
-            display: 'flex', 
-            flexWrap: 'wrap', 
-            gap: 3,
-            alignItems: 'stretch',
-            '& > *': {
-              flex: { xs: '1 1 100%', sm: '1 1 calc(50% - 12px)', md: '1 1 calc(33.33% - 16px)' },
-              minWidth: 200,
-            }
-          }}>
-            <QuickActionCard
-              icon={<FactCheckIcon sx={{ fontSize: 28 }} />}
-              title="Direct Fact Check"
-              description="Verify content without crawling"
-              color="#2e7d32"
-              onClick={() => navigate('/fact-check-direct')}
-              delay={0.1}
-            />
-            <QuickActionCard
-              icon={checkingAllPages ? <CircularProgress size={24} /> : <PlayArrowIcon sx={{ fontSize: 28 }} />}
-              title="Check All Pages"
-              description={`Check all ${pages.length} monitored pages`}
-              color="#ed6c02"
-              onClick={handleCheckAllPages}
-              delay={0.2}
-            />
-            <QuickActionCard
-              icon={<ScheduleIcon sx={{ fontSize: 28 }} />}
-              title="View Analytics"
-              description="See detailed trends & history"
-              color="#1976d2"
-              onClick={() => navigate('/analytics')}
-              delay={0.3}
-            />
-          </Box>
-        </Box>
-
-        {/* Pages List Section */}
-        <Fade in timeout={1000}>
-          <Paper
-            elevation={0}
-            sx={{
-              borderRadius: 2,
-              overflow: 'hidden',
-              border: '1px solid',
-              borderColor: '#e0e0e0',
-              bgcolor: 'white',
-            }}
+          <Button
+            variant="outlined"
+            startIcon={checkingAllPages ? <CircularProgress size={16} /> : <RefreshIcon />}
+            onClick={handleCheckAllPages}
+            disabled={checkingAllPages}
           >
-            <Box
-              sx={{
-                p: 3,
-                bgcolor: '#fafafa',
-                borderBottom: '1px solid',
-                borderColor: '#e0e0e0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: { xs: 'flex-start', sm: 'center' },
-                flexDirection: { xs: 'column', sm: 'row' },
-                gap: { xs: 2, sm: 0 },
-              }}
-            >
-              <Box>
-                <Typography variant="h6" fontWeight="bold">
-                  Monitored Pages
-                </Typography>
-                {pages.length > 0 && (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                    {activePages} active • {pagesWithChanges} with changes • {pendingPages} pending
-                  </Typography>
-                )}
-              </Box>
-              
-              {pages.length > 0 && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <RefreshIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
-                  <Typography variant="caption" color="text.secondary">
-                    Last updated: {new Date().toLocaleTimeString()}
-                  </Typography>
-                </Box>
-              )}
-            </Box>
-
-            {pages.length === 0 ? (
-              <Box sx={{ p: 8, textAlign: 'center' }}>
-                <Zoom in>
-                  <Box>
-                    <DashboardIcon sx={{ fontSize: 80, color: 'text.disabled', mb: 2 }} />
-                    <Typography variant="h6" gutterBottom color="text.secondary">
-                      No pages being monitored yet
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                      Start by adding your first page to track content changes
-                    </Typography>
-                    <Button
-                      variant="contained"
-                      onClick={() => setShowAddForm(true)}
-                      startIcon={<AddIcon />}
-                      sx={{
-                        background: '#1976d2',
-                        borderRadius: 2,
-                        '&:hover': {
-                          background: '#1565c0',
-                        },
-                      }}
-                    >
-                      Add Your First Page
-                    </Button>
-                  </Box>
-                </Zoom>
-              </Box>
-            ) : (
-              <PageList
-                pages={pages}
-                onPageDeleted={handlePageDeleted}
-                onPageUpdated={handlePageUpdated}
-                onPageCrawl={handleCrawl}
-                crawlingPages={crawling}
-                deletingPages={deleting}
-              />
-            )}
-          </Paper>
-        </Fade>
+            {checkingAllPages ? 'Checking all...' : 'Check all'}
+          </Button>
+        )}
+        {!showAddForm && (
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setShowAddForm(true)}>
+            Add page
+          </Button>
+        )}
       </Box>
 
-      {/* Snackbar */}
+      {error && (
+        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>{error}</Alert>
+      )}
+
+      {showAddForm && (
+        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+          <AddPageForm onPageAdded={handlePageAdded} onCancel={() => setShowAddForm(false)} />
+        </Paper>
+      )}
+
+      {pages.length > 0 && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
+          {stats.map((stat) => (
+            <Paper key={stat.label} variant="outlined" sx={{ p: 2 }}>
+              <Typography variant="body2" color="text.secondary">{stat.label}</Typography>
+              <Typography variant="h4" component="p">{stat.value}</Typography>
+            </Paper>
+          ))}
+        </Box>
+      )}
+
+      {pages.length === 0 ? (
+        <Paper variant="outlined" sx={{ p: { xs: 4, sm: 8 }, textAlign: 'center' }}>
+          <Typography variant="h6" gutterBottom>Watch your first page</Typography>
+          <Typography color="text.secondary" sx={{ mb: 3, maxWidth: 420, mx: 'auto' }}>
+            Paste a link to a docs page, blog post or article. FreshLense checks it and records what changes.
+          </Typography>
+          {!showAddForm && (
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setShowAddForm(true)}>
+              Add page
+            </Button>
+          )}
+        </Paper>
+      ) : (
+        <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+          <PageList
+            pages={pages}
+            onPageDeleted={handlePageDeleted}
+            onPageUpdated={handlePageUpdated}
+            onPageCrawl={handleCrawl}
+            crawlingPages={crawling}
+            deletingPages={deleting}
+          />
+        </Paper>
+      )}
+
       <Snackbar
         open={snackbar.open}
         autoHideDuration={6000}
         onClose={closeSnackbar}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       >
-        <Alert
-          severity={snackbar.severity}
-          sx={{ 
-            width: '100%',
-            borderRadius: 2,
-            boxShadow: '0 10px 20px rgba(0,0,0,0.1)',
-          }}
-          onClose={closeSnackbar}
-          variant="filled"
-        >
+        <Alert severity={snackbar.severity} onClose={closeSnackbar} variant="filled" sx={{ width: '100%' }}>
           {snackbar.message}
         </Alert>
       </Snackbar>

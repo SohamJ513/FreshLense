@@ -300,13 +300,7 @@ Django 2.2 is fully supported and recommended for all production applications.`;
                 variant="contained"
                 startIcon={isLoading ? <CircularProgress size={20} /> : <PlayArrow />}
                 size="large"
-                sx={{
-                  background: 'linear-gradient(135deg, #2563eb 0%, #1e40af 100%)',
-                  minWidth: 200,
-                  '&:hover': {
-                    background: 'linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%)',
-                  }
-                }}
+                sx={{ minWidth: 200 }}
               >
                 {isLoading ? 'Analyzing Content...' : 'Check Technical Facts'}
               </Button>

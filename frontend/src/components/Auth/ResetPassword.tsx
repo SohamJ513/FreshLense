@@ -74,7 +74,6 @@ const ResetPassword: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.05)} 0%, ${alpha(theme.palette.info.main, 0.05)} 100%)`,
             py: 4,
           }}
         >
@@ -89,7 +88,7 @@ const ResetPassword: React.FC = () => {
                   width: 80,
                   height: 80,
                   borderRadius: '50%',
-                  background: `linear-gradient(135deg, ${theme.palette.success.main} 0%, ${theme.palette.info.main} 100%)`,
+                  background: theme.palette.success.main,
                   color: 'white',
                   mb: 2,
                 }}
@@ -102,7 +101,7 @@ const ResetPassword: React.FC = () => {
                 fontWeight="800"
                 gutterBottom
                 sx={{
-                  background: `linear-gradient(135deg, ${theme.palette.success.main} 0%, ${theme.palette.info.main} 100%)`,
+                  background: theme.palette.success.main,
                   backgroundClip: 'text',
                   WebkitBackgroundClip: 'text',
                   color: 'transparent',
@@ -113,23 +112,13 @@ const ResetPassword: React.FC = () => {
             </Box>
 
             <Paper
-              elevation={8}
+              variant="outlined"
               sx={{
                 padding: 4,
-                borderRadius: 4,
-                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                borderRadius: 2,
                 background: 'white',
                 position: 'relative',
                 overflow: 'hidden',
-                '&::before': {
-                  content: '""',
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 4,
-                  background: `linear-gradient(135deg, ${theme.palette.success.main} 0%, ${theme.palette.info.main} 100%)`,
-                },
               }}
             >
               <Box textAlign="center">
@@ -152,7 +141,7 @@ const ResetPassword: React.FC = () => {
                     variant="contained" 
                     onClick={() => navigate('/')}
                     sx={{
-                      background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                      background: theme.palette.primary.main,
                     }}
                   >
                     Go to Homepage
@@ -164,7 +153,7 @@ const ResetPassword: React.FC = () => {
             {/* Footer Links */}
             <Box sx={{ textAlign: 'center', mt: 3 }}>
               <Typography variant="body2" color="text.secondary">
-                © 2024 FreshLense. All rights reserved.
+                © {new Date().getFullYear()} FreshLense. All rights reserved.
               </Typography>
             </Box>
           </Box>
@@ -183,30 +172,19 @@ const ResetPassword: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            background: `linear-gradient(135deg, ${alpha(theme.palette.error.main, 0.05)} 0%, ${alpha(theme.palette.warning.main, 0.05)} 100%)`,
             py: 4,
           }}
         >
           <Box sx={{ width: '100%', maxWidth: 450 }}>
             <Paper
-              elevation={8}
+              variant="outlined"
               sx={{
                 padding: 4,
-                borderRadius: 4,
-                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                borderRadius: 2,
                 background: 'white',
                 textAlign: 'center',
                 position: 'relative',
                 overflow: 'hidden',
-                '&::before': {
-                  content: '""',
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: 4,
-                  background: `linear-gradient(135deg, ${theme.palette.error.main} 0%, ${theme.palette.warning.main} 100%)`,
-                },
               }}
             >
               <Typography variant="h5" gutterBottom color="error">
@@ -228,7 +206,7 @@ const ResetPassword: React.FC = () => {
                   variant="contained"
                   onClick={() => navigate('/forgot-password')}
                   sx={{
-                    background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                    background: theme.palette.primary.main,
                   }}
                 >
                   Request New Link
@@ -250,7 +228,6 @@ const ResetPassword: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(theme.palette.secondary.main, 0.05)} 100%)`,
           py: 4,
         }}
       >
@@ -265,7 +242,7 @@ const ResetPassword: React.FC = () => {
                 width: 60,
                 height: 60,
                 borderRadius: 3,
-                background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                background: theme.palette.primary.main,
                 color: 'white',
                 fontWeight: 'bold',
                 fontSize: '1.5rem',
@@ -280,7 +257,7 @@ const ResetPassword: React.FC = () => {
               fontWeight="800"
               gutterBottom
               sx={{
-                background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                background: theme.palette.primary.main,
                 backgroundClip: 'text',
                 WebkitBackgroundClip: 'text',
                 color: 'transparent',
@@ -294,23 +271,13 @@ const ResetPassword: React.FC = () => {
           </Box>
 
           <Paper
-            elevation={8}
+            variant="outlined"
             sx={{
               padding: 4,
-              borderRadius: 4,
-              border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+              borderRadius: 2,
               background: 'white',
               position: 'relative',
               overflow: 'hidden',
-              '&::before': {
-                content: '""',
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                height: 4,
-                background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
-              },
             }}
           >
             <Typography 
@@ -389,7 +356,7 @@ const ResetPassword: React.FC = () => {
                   borderRadius: 3,
                   fontSize: '1.1rem',
                   fontWeight: 600,
-                  background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.main} 100%)`,
+                  background: theme.palette.primary.main,
                   boxShadow: `0 4px 15px ${alpha(theme.palette.primary.main, 0.3)}`,
                   '&:hover': {
                     transform: 'translateY(-1px)',
@@ -425,7 +392,7 @@ const ResetPassword: React.FC = () => {
           {/* Footer Links */}
           <Box sx={{ textAlign: 'center', mt: 3 }}>
             <Typography variant="body2" color="text.secondary">
-              © 2024 FreshLense. All rights reserved.
+              © {new Date().getFullYear()} FreshLense. All rights reserved.
             </Typography>
           </Box>
         </Box>
