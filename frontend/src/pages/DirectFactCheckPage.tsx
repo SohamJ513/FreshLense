@@ -30,12 +30,13 @@ import {
 import { factCheckApi } from '../services/factCheckApi';
 import { FactCheckResponse, DirectFactCheckRequest } from '../types/factCheck';
 import FactCheckResults from '../components/FactCheck/FactCheckResults';
+import { useAuth } from '../contexts/AuthContext';
 
 const DirectFactCheckPage: React.FC = () => {
   const [content, setContent] = useState('');
   const [pageUrl, setPageUrl] = useState('');
   const [pageTitle, setPageTitle] = useState('');
-  const [userEmail, setUserEmail] = useState(''); // ✅ ADD THIS STATE
+  const userEmail = useAuth().user?.email || ''; // results only go to your own account
   const [sendEmail, setSendEmail] = useState(true); // ✅ ADD THIS STATE
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<FactCheckResponse | null>(null);
@@ -78,7 +79,6 @@ const DirectFactCheckPage: React.FC = () => {
     setContent('');
     setPageUrl('');
     setPageTitle('');
-    setUserEmail(''); // ✅ CLEAR EMAIL TOO
     setResult(null);
     setError(null);
     setEmailSuccess(false);
@@ -93,7 +93,6 @@ Django 2.2 is fully supported and recommended for all production applications.`;
     setContent(sampleTechnicalContent);
     setPageTitle('Sample Technical Content');
     setPageUrl('https://example.com/sample');
-    setUserEmail(''); // Reset email for sample
   };
 
   const pasteFromClipboard = async () => {
@@ -208,11 +207,10 @@ Django 2.2 is fully supported and recommended for all production applications.`;
                   label="Your Email Address"
                   type="email"
                   value={userEmail}
-                  onChange={(e) => setUserEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  helperText="We'll send detailed fact-check results to this email"
+                  helperText="Results are sent to your account email"
                   disabled={isLoading}
                   InputProps={{
+                    readOnly: true,
                     startAdornment: <MailOutline sx={{ color: 'text.secondary', mr: 1 }} />
                   }}
                 />

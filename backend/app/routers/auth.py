@@ -17,7 +17,12 @@ from ..database import (
     clear_user_mfa_code,
     get_user_mfa_status,
     get_db,
-    update_user_mfa_session  # Add this new database function
+    update_user_mfa_session,  # Add this new database function
+    start_mfa_challenge,
+    take_mfa_attempt,
+    end_mfa_challenge,
+    record_login_failure,
+    clear_login_failures
 )
 from ..schemas.auth import (
     ForgotPasswordRequest, 
@@ -42,7 +47,9 @@ from ..utils.security import (
     get_password_hash,
     get_token_expiry_info,
     is_token_valid,
-    decode_access_token
+    decode_access_token,
+    get_current_user,
+    token_is_stale
 )
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
@@ -53,7 +60,6 @@ logger = logging.getLogger(__name__)
 # ================================================
 
 @router.options("/{rest_of_path:path}")
-@router.options("/debug-token-test")
 @router.options("/validate-token")
 @router.options("/register")
 @router.options("/login")
@@ -72,30 +78,6 @@ async def options_handler():
 # -------------------------------
 # DEBUG ENDPOINT - ADD THIS FIRST
 # -------------------------------
-@router.post("/debug-token-test")
-async def debug_token_test():
-    """Debug endpoint to test token creation"""
-    # Create a test token
-    test_token = create_access_token(data={"sub": "debug@test.com"})
-    
-    # Get token info
-    token_info = get_token_expiry_info(test_token)
-    
-    # Decode to see payload
-    try:
-        payload = decode_access_token(test_token)
-    except:
-        payload = {"error": "Cannot decode"}
-    
-    return {
-        "token_created": True,
-        "token_preview": test_token[:50] + "..." if len(test_token) > 50 else test_token,
-        "token_info": token_info,
-        "payload": payload,
-        "server_time_utc": datetime.utcnow().isoformat(),
-        "access_token_expire_minutes": 1440
-    }
-
 # -------------------------------
 # TOKEN VALIDATION ENDPOINT
 # -------------------------------
@@ -112,7 +94,9 @@ async def validate_token(token: Dict[str, str]):
         )
     
     # Check if token is valid
-    if is_token_valid(token_str):
+    payload = decode_access_token(token_str)
+    user = get_user_by_email(payload.get("sub")) if payload else None
+    if is_token_valid(token_str) and user and not token_is_stale(payload, user):
         token_info = get_token_expiry_info(token_str)
         logger.debug(f"Token validated for subject: {token_info.get('subject')}")
         return {
@@ -195,17 +179,30 @@ async def login(user_credentials: UserLogin, background_tasks: BackgroundTasks):
             detail="Invalid credentials"
         )
     
+    locked_until = user.get("login_locked_until")
+    if locked_until and locked_until > datetime.utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many wrong passwords. Try again in 15 minutes or reset your password."
+        )
+    
     # Verify password
     if not verify_password(user_credentials.password, user["hashed_password"]):
+        record_login_failure(user["_id"])
         logger.warning(f"Invalid password for user: {user['email']}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials"
         )
     
-    # Check if MFA session is still valid (within 24 hours)
+    clear_login_failures(user["_id"])
+    
+    # Skip the code only for the device holding the session token from the last verification
+    stored_token = user.get("mfa_session_token")
+    same_device = bool(stored_token and user_credentials.mfa_session_token) and secrets.compare_digest(
+        stored_token.encode(), user_credentials.mfa_session_token.encode())
     mfa_verified_at = user.get("mfa_verified_at")
-    if mfa_verified_at:
+    if same_device and mfa_verified_at:
         # Convert string to datetime if needed
         if isinstance(mfa_verified_at, str):
             try:
@@ -229,6 +226,7 @@ async def login(user_credentials: UserLogin, background_tasks: BackgroundTasks):
     logger.debug(f"MFA required for user: {user['email']}")
     
     # Send MFA code in background - THIS IS THE FIX
+    start_mfa_challenge(user["_id"])
     background_tasks.add_task(send_mfa_code_to_user, user)
     
     # ✅ Return MFA required response immediately (email sends in background)
@@ -260,8 +258,10 @@ async def send_mfa_code(request: Dict[str, str], background_tasks: BackgroundTas
         logger.debug(f"MFA code requested for non-existent user: {email}")
         return {"message": "If the email exists, a verification code has been sent"}
     
-    # Send MFA code in background - THIS IS THE FIX
-    background_tasks.add_task(send_mfa_code_to_user, user)
+    # Resend only during a sign-in that already passed the password check
+    pending_until = user.get("mfa_pending_until")
+    if pending_until and pending_until > datetime.utcnow():
+        background_tasks.add_task(send_mfa_code_to_user, user)
     
     return {"message": "MFA code being sent to your email"}
 
@@ -300,6 +300,13 @@ async def verify_mfa_code(request: MFAVerifyRequest):
         except ValueError:
             expires_at = None
     
+    pending_until = user.get("mfa_pending_until")
+    if not pending_until or pending_until <= datetime.utcnow() or not take_mfa_attempt(user["_id"]):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This sign-in has expired or had too many attempts. Please sign in again."
+        )
+    
     # Validate code
     is_valid, error_message = mfa_service.is_code_valid(stored_code, mfa_code, expires_at)
     
@@ -312,6 +319,7 @@ async def verify_mfa_code(request: MFAVerifyRequest):
     
     # Clear MFA code after successful verification
     clear_user_mfa_code(user["_id"])
+    end_mfa_challenge(user["_id"])
     
     # ✅ If "Remember Me" is checked, store MFA session
     if remember_for_day:
@@ -487,18 +495,12 @@ async def reset_password(request: ResetPasswordRequest):
 # Other MFA endpoints (setup, disable, status)
 # -------------------------------
 @router.post("/setup-mfa")
-async def setup_mfa(request: MFASetupRequest, background_tasks: BackgroundTasks):
+async def setup_mfa(request: MFASetupRequest, background_tasks: BackgroundTasks,
+                    current_user = Depends(get_current_user)):
     """
     Enable MFA for user account.
     """
-    email = request.email
-    
-    if not email:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email is required"
-        )
-    
+    email = current_user.email
     user = get_user_by_email(email)
     if not user:
         raise HTTPException(
@@ -547,17 +549,11 @@ async def setup_mfa(request: MFASetupRequest, background_tasks: BackgroundTasks)
     }
 
 @router.post("/disable-mfa")
-async def disable_mfa(request: Dict[str, str]):
+async def disable_mfa(current_user = Depends(get_current_user)):
     """
     Disable MFA for user account.
     """
-    email = request.get("email")
-    if not email:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email is required"
-        )
-    
+    email = current_user.email
     user = get_user_by_email(email)
     if not user:
         raise HTTPException(
@@ -597,10 +593,11 @@ async def disable_mfa(request: Dict[str, str]):
     return {"message": "MFA disabled successfully"}
 
 @router.get("/mfa-status")
-async def get_mfa_status(email: str):
+async def get_mfa_status(current_user = Depends(get_current_user)):
     """
     Get MFA status for a user.
     """
+    email = current_user.email
     user = get_user_by_email(email)
     if not user:
         logger.warning(f"MFA status requested for non-existent user: {email}")

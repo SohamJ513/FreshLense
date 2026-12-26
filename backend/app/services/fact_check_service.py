@@ -76,7 +76,7 @@ class FactCheckService:
         if not api_key:
             return "❌ SERPAPI_API_KEY not found in environment"
         
-        return f"✅ SERP API configured (key: {api_key[:10]}...)"
+        return "✅ SERP API configured"
     
     async def check_content(self, text_content: str) -> List[FactCheckItem]:
         """Perform fact checking on technical content with better filtering"""

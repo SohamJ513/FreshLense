@@ -1,484 +1,29 @@
-from pymongo import MongoClient, ASCENDING, DESCENDING
-from pymongo.errors import DuplicateKeyError, ConnectionFailure, ServerSelectionTimeoutError
-from datetime import datetime, timedelta
-import os
-from bson import ObjectId
-from passlib.context import CryptContext
 import asyncio
-from typing import Optional
 import logging
+import os
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
-import resend  # ✅ ADD RESEND IMPORT
+from typing import Optional
 
-# Import our new safe cleanup services
-from .services.mfa_cleanup_service import mfa_cleanup_service
+import resend
+from bson import ObjectId
+
+from .crawler import ContentFetcher
+from .database import (
+    db, versions_collection, pages_collection, update_tracked_page, get_user_by_id,
+    get_all_active_pages, get_pages_due_for_check, get_previous_version,
+)
 from .services.audit_service import audit_service
-# ✅ FIXED IMPORT: Remove leading dot
+from .services.mfa_cleanup_service import mfa_cleanup_service
 from .services.versioning_service import VersioningService
 
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-# MongoDB connection
-MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
-client = None
-db = None
-
-# Set up logging for this module FIRST
 logger = logging.getLogger(__name__)
 
-try:
-    client = MongoClient(MONGO_URI)
-    client.admin.command('ping')  # Test the connection
-    print("✅ MongoDB connection successful!")
-    db = client['freshlense']
-
-    # Initialize services with database connection
+if db is not None:
     mfa_cleanup_service.set_database(db)
     audit_service.set_database(db)
 
-    # Collections
-    users_collection = db['users']
-    pages_collection = db['tracked_pages']
-    versions_collection = db['page_versions']
-    changes_collection = db['change_logs']
 
-    # Indexes - ✅ UPDATED: No TTL indexes on users collection
-    def create_indexes():
-        # Users indexes - SAFE VERSION (NO TTL!)
-        users_collection.create_index([("email", ASCENDING)], unique=True)
-        users_collection.create_index([("created_at", DESCENDING)])
-        users_collection.create_index([("mfa_code_expires", ASCENDING)])  # Regular index, not TTL!
-        users_collection.create_index([("is_deleted", ASCENDING)])  # For soft delete queries
-        
-        # Pages indexes
-        pages_collection.create_index([("user_id", ASCENDING), ("url", ASCENDING)], unique=True)
-        pages_collection.create_index([("user_id", ASCENDING), ("is_active", ASCENDING)])
-        
-        # Versions indexes
-        versions_collection.create_index([("page_id", ASCENDING), ("timestamp", DESCENDING)])
-        # ✅ ADD NEW INDEXES FOR SMART VERSIONING
-        versions_collection.create_index([("page_id", ASCENDING), ("checksum", ASCENDING)])
-        versions_collection.create_index([("page_id", ASCENDING), ("change_significance_score", DESCENDING)])
-        
-        # Changes indexes
-        changes_collection.create_index([("user_id", ASCENDING), ("timestamp", DESCENDING)])
-        changes_collection.create_index([("page_id", ASCENDING), ("timestamp", DESCENDING)])
-        
-        print("✅ Database indexes created successfully (NO TTL on users)!")
-
-    create_indexes()
-
-except (ConnectionFailure, ServerSelectionTimeoutError) as e:
-    print(f"❌ MongoDB connection failed: {e}")
-    logger.error(f"MongoDB connection failed: {e}")
-    client = None
-    db = None
-
-
-# ---------------- Helper ----------------
-def is_db_available():
-    return db is not None
-
-
-def doc_to_dict(doc):
-    """Convert MongoDB ObjectIds -> str recursively"""
-    if doc is None:
-        return None
-    if "_id" in doc:
-        doc["_id"] = str(doc["_id"])
-    for key, value in list(doc.items()):
-        if isinstance(value, ObjectId):
-            doc[key] = str(value)
-        elif isinstance(value, dict):
-            doc[key] = doc_to_dict(value)
-        elif isinstance(value, list):
-            doc[key] = [doc_to_dict(v) if isinstance(v, dict) else str(v) if isinstance(v, ObjectId) else v for v in value]
-    return doc
-
-
-# ---------------- User ----------------
-def get_user_by_email(email: str):
-    """Get user by email address - EXCLUDE DELETED USERS"""
-    if db is None:
-        return None
-    user = users_collection.find_one({
-        "email": email,
-        "is_deleted": {"$ne": True}  # ✅ ADDED: Exclude deleted users
-    })
-    return user
-
-
-def get_user_by_id(user_id):
-    """Get user by ID - EXCLUDE DELETED USERS"""
-    if db is None:
-        return None
-    try:
-        # Handle both ObjectId and string user_id
-        if isinstance(user_id, str):
-            user_id = ObjectId(user_id)
-        user = users_collection.find_one({
-            "_id": user_id,
-            "is_deleted": {"$ne": True}  # ✅ ADDED: Exclude deleted users
-        })
-        return user
-    except Exception as e:
-        print(f"Error getting user by ID: {e}")
-        logger.error(f"Error getting user by ID: {e}")
-        return None
-
-
-def create_user(user_data: dict):
-    """Create a new user with hashed password"""
-    if db is None:
-        return None
-    hashed_password = pwd_context.hash(user_data['password'])
-    
-    # ✅ ADDED: Soft delete fields with defaults
-    user_doc = {
-        "email": user_data['email'],
-        "hashed_password": hashed_password,
-        "created_at": datetime.utcnow(),
-        "notification_preferences": {
-            "email_alerts": True,
-            "frequency": "immediately"
-        },
-        # Soft delete protection
-        "is_deleted": False,
-        "deleted_at": None,
-        "deleted_by": None
-    }
-    
-    try:
-        result = users_collection.insert_one(user_doc)
-        user_doc["_id"] = result.inserted_id
-        
-        # ✅ Log user creation for audit
-        audit_service.log_user_registration(
-            user_id=str(user_doc["_id"]),
-            email=user_data['email']
-        )
-        
-        return user_doc
-    except DuplicateKeyError:
-        return None
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify password against hash"""
-    return pwd_context.verify(plain_password, hashed_password)
-
-
-# ---------------- Tracked Pages ----------------
-def get_tracked_pages(user_id, active_only: bool = True):
-    """Get all tracked pages for a user - CHECK USER NOT DELETED"""
-    if db is None:
-        return []
-    
-    # Handle both ObjectId and string user_id
-    if isinstance(user_id, str):
-        user_id = ObjectId(user_id)
-    
-    # ✅ CHECK: User must not be deleted
-    user = users_collection.find_one({
-        "_id": user_id,
-        "is_deleted": {"$ne": True}
-    })
-    
-    if not user:
-        return []  # User doesn't exist or is deleted
-    
-    query = {"user_id": user_id}
-    if active_only:
-        query["is_active"] = True
-    pages = pages_collection.find(query).sort("created_at", DESCENDING)
-    return list(pages)
-
-
-def get_tracked_page(page_id: str):
-    """Get a single tracked page by ID"""
-    if db is None:
-        return None
-    try:
-        page = pages_collection.find_one({"_id": ObjectId(page_id)})
-        return page
-    except Exception as e:
-        logger.error(f"Error getting tracked page {page_id}: {e}")
-        return None
-
-
-def create_tracked_page(page_data: dict, user_id):
-    """Create a new tracked page - CHECK USER NOT DELETED"""
-    if db is None:
-        return None
-    
-    # Handle both ObjectId and string user_id
-    if isinstance(user_id, str):
-        user_id = ObjectId(user_id)
-    
-    # ✅ CHECK: User must not be deleted
-    user = users_collection.find_one({
-        "_id": user_id,
-        "is_deleted": {"$ne": True}
-    })
-    
-    if not user:
-        return None  # User doesn't exist or is deleted
-    
-    # ✅ ADD VERSIONING CONFIG TO NEW PAGES
-    page_doc = {
-        "user_id": user_id,
-        "url": page_data["url"],
-        "display_name": page_data.get("display_name") or page_data["url"],
-        "check_interval_minutes": page_data.get("check_interval_minutes", 1440),
-        "is_active": True,
-        "created_at": datetime.utcnow(),
-        "last_checked": None,
-        "last_change_detected": None,
-        "current_version_id": None,
-        # ✅ ADD VERSIONING CONFIG
-        "versioning_config": {
-            "min_change_threshold": 0.05,  # 5% change required
-            "require_significant_keywords": True,
-            "max_versions_kept": 50,
-            "check_structural_changes": True,
-            "prune_strategy": "significant_only"
-        }
-    }
-    try:
-        result = pages_collection.insert_one(page_doc)
-        page_doc["_id"] = result.inserted_id
-        
-        # ✅ Log page creation for audit
-        audit_service.log_page_operation(
-            user_id=str(user_id),
-            operation="CREATED",
-            page_id=str(page_doc["_id"]),
-            details=f"Created tracked page: {page_data['url']}"
-        )
-        
-        return page_doc
-    except DuplicateKeyError:
-        return None
-
-
-def update_tracked_page(page_id: str, update_data: dict) -> bool:
-    """Update a tracked page"""
-    if db is None:
-        return False
-    
-    # Handle ObjectId conversion for current_version_id
-    update_data_copy = update_data.copy()
-    if "current_version_id" in update_data_copy and isinstance(update_data_copy["current_version_id"], str):
-        update_data_copy["current_version_id"] = ObjectId(update_data_copy["current_version_id"])
-    
-    try:
-        result = pages_collection.update_one({"_id": ObjectId(page_id)}, {"$set": update_data_copy})
-        return result.modified_count > 0
-    except Exception as e:
-        logger.error(f"Error updating tracked page {page_id}: {e}")
-        return False
-
-
-def delete_tracked_page(page_id: str) -> bool:
-    """Delete a tracked page by ID"""
-    if db is None:
-        return False
-    try:
-        # Get page info before deletion for audit log
-        page = get_tracked_page(page_id)
-        
-        result = pages_collection.delete_one({"_id": ObjectId(page_id)})
-        
-        if result.deleted_count > 0 and page:
-            # ✅ Log page deletion for audit
-            audit_service.log_page_operation(
-                user_id=str(page.get("user_id", "")),
-                operation="DELETED",
-                page_id=page_id,
-                details=f"Deleted tracked page: {page.get('url', 'unknown')}"
-            )
-        
-        return result.deleted_count > 0
-    except Exception as e:
-        logger.error(f"Error deleting tracked page {page_id}: {e}")
-        return False
-
-
-# ---------------- Page Versions ----------------
-def create_page_version(page_id: str, text_content: str, url: str, html_content: str = None):
-    """✅ UPDATED: Create a new page version with smart versioning fields"""
-    if db is None:
-        return None
-    
-    # ✅ ADD SMART VERSIONING FIELDS
-    # Create versioning service and set collections
-    versioning_service = VersioningService()
-    versioning_service.set_collections(versions_collection, pages_collection)
-    
-    version = {
-        "page_id": ObjectId(page_id),
-        "timestamp": datetime.utcnow(),
-        "text_content": text_content,
-        "html_content": html_content,
-        # ✅ SMART VERSIONING FIELDS
-        "content_hash": versioning_service.calculate_content_hash(text_content),
-        "checksum": versioning_service.calculate_quick_checksum(text_content),
-        "change_significance_score": 1.0,  # Default for first version
-        "change_metrics": {
-            "content_length": len(text_content),
-            "word_count": len(text_content.split()) if text_content else 0,
-        },
-        "metadata": {
-            "url": url,
-            "content_length": len(text_content),
-            "word_count": len(text_content.split()) if text_content else 0,
-            "fetched_at": datetime.utcnow().isoformat(),
-        },
-    }
-    try:
-        result = versions_collection.insert_one(version)
-        version["_id"] = result.inserted_id
-        return version
-    except Exception as e:
-        logger.error(f"Error creating page version for page {page_id}: {e}")
-        return None
-
-
-def get_page_versions(page_id: str, limit: int = 10):
-    """Get page versions for a specific page"""
-    if db is None:
-        return []
-    try:
-        versions = versions_collection.find({"page_id": ObjectId(page_id)}).sort("timestamp", DESCENDING).limit(limit)
-        return list(versions)
-    except Exception as e:
-        logger.error(f"Error getting page versions for {page_id}: {e}")
-        return []
-
-
-# ---------------- Change Logs ----------------
-def create_change_log(change_data: dict):
-    """Create a new change log entry"""
-    if db is None:
-        return None
-    
-    change_data_copy = change_data.copy()
-    
-    # Handle ObjectId conversion
-    if "page_id" in change_data_copy and isinstance(change_data_copy["page_id"], str):
-        change_data_copy["page_id"] = ObjectId(change_data_copy["page_id"])
-    if "user_id" in change_data_copy and isinstance(change_data_copy["user_id"], str):
-        change_data_copy["user_id"] = ObjectId(change_data_copy["user_id"])
-    
-    # Ensure timestamp is set
-    if "timestamp" not in change_data_copy:
-        change_data_copy["timestamp"] = datetime.utcnow()
-    
-    try:
-        result = changes_collection.insert_one(change_data_copy)
-        return str(result.inserted_id)
-    except Exception as e:
-        logger.error(f"Error creating change log: {e}")
-        return None
-
-
-def get_change_logs_for_page(page_id: str, limit: int = 20):
-    """Get change logs for a specific page"""
-    if db is None:
-        return []
-    try:
-        changes = changes_collection.find({"page_id": ObjectId(page_id)}).sort("timestamp", DESCENDING).limit(limit)
-        return list(changes)
-    except Exception as e:
-        logger.error(f"Error getting change logs for page {page_id}: {e}")
-        return []
-
-
-def get_change_logs_for_user(user_id, limit: int = 20):
-    """Get change logs for a specific user - CHECK USER NOT DELETED"""
-    if db is None:
-        return []
-    
-    # Handle both ObjectId and string user_id
-    if isinstance(user_id, str):
-        user_id = ObjectId(user_id)
-    
-    # ✅ CHECK: User must not be deleted
-    user = users_collection.find_one({
-        "_id": user_id,
-        "is_deleted": {"$ne": True}
-    })
-    
-    if not user:
-        return []  # User doesn't exist or is deleted
-    
-    try:
-        changes = changes_collection.find({"user_id": user_id}).sort("timestamp", DESCENDING).limit(limit)
-        return list(changes)
-    except Exception as e:
-        logger.error(f"Error getting change logs for user {user_id}: {e}")
-        return []
-
-
-# ---------------- Additional utility functions for scheduler ----------------
-def get_all_active_pages():
-    """Get all active pages across all users (for scheduler)"""
-    if db is None:
-        return []
-    try:
-        pages = pages_collection.find({"is_active": True})
-        return list(pages)
-    except Exception as e:
-        logger.error(f"Error getting all active pages: {e}")
-        return []
-
-
-def get_pages_due_for_check():
-    """Get pages that are due for checking based on their interval"""
-    if db is None:
-        return []
-    try:
-        # Get pages that have never been checked or are due for checking
-        now = datetime.utcnow()
-        pages = pages_collection.find({
-            "is_active": True,
-            "$or": [
-                {"last_checked": None},
-                {"last_checked": {"$lte": now}}
-            ]
-        })
-        return list(pages)
-    except Exception as e:
-        logger.error(f"Error getting pages due for check: {e}")
-        return []
-
-
-def get_latest_page_version(page_id: str):
-    """Get the most recent version of a page (for scheduler comparison)"""
-    if db is None:
-        return None
-    try:
-        # Get the second-to-last version for comparison (skip the most recent)
-        versions = list(versions_collection.find(
-            {"page_id": ObjectId(page_id)},
-            sort=[("timestamp", DESCENDING)],
-            limit=2
-        ))
-        
-        # Return the previous version if we have at least 2 versions
-        if len(versions) > 1:
-            return versions[1]  # Second most recent
-        elif len(versions) == 1:
-            return None  # Only one version exists, no comparison possible
-        else:
-            return None  # No versions exist
-    except Exception as e:
-        logger.error(f"Error getting latest page version for {page_id}: {e}")
-        return None
-
-
-# ---------------- Safe Cleanup Functions ----------------
 def safe_cleanup_expired_mfa_codes() -> int:
     """
     ✅ SAFE VERSION: Clean up expired MFA codes without deleting users
@@ -522,7 +67,7 @@ def safe_cleanup_old_audit_logs(days_to_keep: int = 90) -> int:
 
 
 # ---------------- MonitoringScheduler Class ----------------
-from .crawler import ContentFetcher
+
 
 class MonitoringScheduler:
     """Background scheduler for monitoring webpage changes with smart versioning"""
@@ -731,7 +276,7 @@ class MonitoringScheduler:
                     return
                 
                 # ✅ GET OLD VERSION FOR COMPARISON
-                old_version = get_latest_page_version(page_id)
+                old_version = get_previous_version(page_id)
                 old_content = old_version.get("text_content", "") if old_version else ""
                 
                 # Calculate change percentage for notification
@@ -755,31 +300,6 @@ class MonitoringScheduler:
                         old_content_length=len(old_content),
                         new_content_length=len(current_content)
                     )
-                
-                # Create change log entry
-                change_data = {
-                    "user_id": page["user_id"],
-                    "page_id": page_id,
-                    "change_type": "content_changed",
-                    "timestamp": datetime.utcnow(),
-                    "details": {
-                        "url": url,
-                        "content_length": len(current_content),
-                        "previous_length": len(old_content),
-                        "change_percentage": change_percentage,
-                        "significance_score": new_version.get("change_significance_score", 0),
-                        "notification_sent": self.email_enabled,
-                        "version_id": new_version_id
-                    }
-                }
-                
-                change_log_id = create_change_log(change_data)
-                if change_log_id:
-                    significance = new_version.get("change_significance_score", 0)
-                    logger.info(f"✅ Saved SIGNIFICANT version for {url}: {change_percentage}% change (score: {significance})")
-                else:
-                    logger.error(f"Failed to create change log for page {page_id}")
-                    
             except Exception as e:
                 logger.error(f"Error checking page {page.get('url', 'unknown')}: {e}")
     
@@ -932,7 +452,7 @@ class MonitoringScheduler:
             }
             
             # Send email
-            email = resend.Emails.send(params)
+            email = await asyncio.to_thread(resend.Emails.send, params)
             logger.info(f"✅ Change notification sent to {user_email} for {page_url} (ID: {email['id']})")
             return True
             

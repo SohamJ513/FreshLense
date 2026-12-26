@@ -129,7 +129,8 @@ const SettingsPage: React.FC = () => {
 
     try {
       await changePassword(currentPassword, newPassword);
-      setSuccess('Password changed successfully');
+      setSuccess('Password changed. Please sign in again.');
+      setTimeout(logout, 2000); // the server has ended every old session, including this one
       setShowPasswordDialog(false);
       setCurrentPassword('');
       setNewPassword('');

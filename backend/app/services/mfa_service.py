@@ -1,5 +1,5 @@
 # backend/app/services/mfa_service.py
-import random
+import secrets
 import string
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
@@ -27,7 +27,7 @@ class MFAService:
         Returns:
             str: Generated numeric code
         """
-        return ''.join(random.choices(string.digits, k=length))
+        return ''.join(secrets.choice(string.digits) for _ in range(length))
     
     @staticmethod
     def get_code_expiry(minutes: int = CODE_EXPIRY_MINUTES) -> datetime:

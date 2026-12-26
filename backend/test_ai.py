@@ -11,7 +11,7 @@ async def test():
     print("=" * 50)
     print("Testing AI Service...")
     print("=" * 50)
-    print(f"OPENAI_API_KEY from env: {os.getenv('OPENAI_API_KEY', 'NOT SET')[:20]}...")
+    print(f"OPENAI_API_KEY from env: {'set' if os.getenv('OPENAI_API_KEY') else 'NOT SET'}")
     print(f"AI enabled: {ai_service.enabled}")
     if hasattr(ai_service, 'model'):
         print(f"Model: {ai_service.model}")

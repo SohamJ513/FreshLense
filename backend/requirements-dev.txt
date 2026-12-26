@@ -1,0 +1,3 @@
+-r requirements-prod.txt
+mongomock==4.3.0
+pytest

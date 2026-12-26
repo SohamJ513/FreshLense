@@ -75,6 +75,7 @@ class UserLogin(BaseModel):
     """Schema for user login"""
     email: EmailStr
     password: str
+    mfa_session_token: Optional[str] = None
     
     @field_validator('email')
     @classmethod

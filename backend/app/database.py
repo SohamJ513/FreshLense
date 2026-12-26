@@ -261,7 +261,7 @@ def update_user_profile(user_id, display_name: str) -> bool:
             {"_id": user_id, "is_deleted": {"$ne": True}},
             {"$set": {"display_name": display_name, "updated_at": datetime.utcnow()}}
         )
-        return result.modified_count > 0
+        return result.matched_count > 0  # saving the same value is not a failure
     except Exception as e:
         print(f"Error updating user profile: {e}")
         return False
@@ -299,7 +299,7 @@ def update_notification_settings(user_id, notification_prefs: dict) -> bool:
             {"_id": user_id, "is_deleted": {"$ne": True}},
             {"$set": {"notification_preferences": notification_prefs, "updated_at": datetime.utcnow()}}
         )
-        return result.modified_count > 0
+        return result.matched_count > 0  # saving the same value is not a failure
     except Exception as e:
         print(f"Error updating notification settings: {e}")
         return False
@@ -879,14 +879,59 @@ def update_user_password(user_id: ObjectId, new_password: str) -> bool:
             {
                 "$set": {
                     "hashed_password": hashed_password,
-                    "updated_at": datetime.utcnow()
-                }
+                    "updated_at": datetime.utcnow(),
+                    "password_changed_at": datetime.utcnow()  # older login tokens stop working
+                },
+                "$unset": {"mfa_session_token": "", "mfa_verified_at": "", "login_failures": "", "login_locked_until": ""}
             }
         )
         return result.modified_count > 0
     except Exception as e:
         print(f"Error updating user password: {e}")
         return False
+
+
+# ---------------- Password guessing limit ----------------
+MAX_LOGIN_FAILURES = 10
+LOGIN_LOCK_MINUTES = 15
+
+
+def record_login_failure(user_id):
+    user = users_collection.find_one_and_update(
+        {"_id": user_id}, {"$inc": {"login_failures": 1}}, return_document=True)
+    if user and user.get("login_failures", 0) >= MAX_LOGIN_FAILURES:
+        users_collection.update_one({"_id": user_id}, {"$set": {
+            "login_failures": 0,
+            "login_locked_until": datetime.utcnow() + timedelta(minutes=LOGIN_LOCK_MINUTES)}})
+
+
+def clear_login_failures(user_id):
+    users_collection.update_one({"_id": user_id}, {"$unset": {"login_failures": "", "login_locked_until": ""}})
+
+
+# ---------------- MFA sign-in challenge ----------------
+MAX_MFA_ATTEMPTS = 5
+
+
+def start_mfa_challenge(user_id):
+    """Called only after the password was verified."""
+    users_collection.update_one(
+        {"_id": user_id},
+        {"$set": {"mfa_pending_until": datetime.utcnow() + timedelta(minutes=30), "mfa_attempts": 0}}
+    )
+
+
+def take_mfa_attempt(user_id) -> bool:
+    """Count one guess. Atomic, so parallel requests cannot exceed the limit."""
+    result = users_collection.update_one(
+        {"_id": user_id, "mfa_attempts": {"$not": {"$gte": MAX_MFA_ATTEMPTS}}},
+        {"$inc": {"mfa_attempts": 1}}
+    )
+    return result.modified_count == 1
+
+
+def end_mfa_challenge(user_id):
+    users_collection.update_one({"_id": user_id}, {"$unset": {"mfa_pending_until": ""}})
 
 
 # ---------------- Tracked Pages ----------------

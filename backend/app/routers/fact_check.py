@@ -15,18 +15,28 @@ from ..services.diff_service import DiffService
 from ..services.ai_service import ai_service  # ✅ ADDED: Import AI service
 from ..schemas.fact_check import FactCheckRequest, FactCheckResponse, FactCheckItem, ClaimType, Verdict
 from ..schemas.diff import DiffRequest, DiffResponse, ContentChange, VersionInfo
+from ..utils.security import get_current_user
 import resend
+import html
 import os
+import asyncio
 
 router = APIRouter(prefix="/api/fact-check", tags=["fact-check"])
 
 # Service instance for diff operations
 diff_service = DiffService()
 
+def require_own_page(page, user):
+    """404, not 403, so other users' ids are not confirmed to exist."""
+    if not page or str(page["user_id"]) != str(user.id):
+        raise HTTPException(status_code=404, detail="Page not found")
+
+
 # ✅ EMAIL FUNCTION (keep existing)
 def send_fact_check_email(to_email: str, page_title: str, page_url: str, results_summary: dict):
     """Send fact-check results email via Resend"""
     try:
+        page_title_html, page_url_html = html.escape(page_title), html.escape(page_url)
         resend.api_key = os.getenv("RESEND_API_KEY")
         if not resend.api_key:
             print("⚠️ RESEND_API_KEY not found in environment")
@@ -54,8 +64,8 @@ def send_fact_check_email(to_email: str, page_title: str, page_url: str, results
                 <div style="background: #f8f9fa; padding: 25px; border-radius: 0 0 10px 10px;">
                     <!-- Content Info -->
                     <div style="background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
-                        <h3 style="margin-top: 0; color: #333;">{page_title}</h3>
-                        <p style="color: #666; margin-bottom: 5px;"><strong>URL:</strong> {page_url}</p>
+                        <h3 style="margin-top: 0; color: #333;">{page_title_html}</h3>
+                        <p style="color: #666; margin-bottom: 5px;"><strong>URL:</strong> {page_url_html}</p>
                         <p style="color: #666; margin: 0;"><strong>Analyzed:</strong> {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}</p>
                     </div>
                     
@@ -111,7 +121,7 @@ def send_fact_check_email(to_email: str, page_title: str, page_url: str, results
                     
                     <!-- Action Button -->
                     <div style="text-align: center; margin-top: 25px;">
-                        <a href="{page_url}" 
+                        <a href="{page_url_html}" 
                            style="display: inline-block; background: #667eea; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; font-weight: bold;"
                            target="_blank">
                             View Original Content
@@ -202,14 +212,13 @@ async def get_page_versions_endpoint(
     page_id: str, 
     show_all: bool = Query(default=False, description="Show all versions including insignificant ones"),
     min_significance: float = Query(default=0.3, ge=0.0, le=1.0, description="Minimum significance score to show"),
-    current_user: dict = Depends(lambda: None)
+    current_user = Depends(get_current_user)
 ):
     """Get all versions for a specific page WITH SMART FILTERING"""
     try:
         # Verify page exists
         page = get_tracked_page(page_id)
-        if not page:
-            raise HTTPException(status_code=404, detail="Page not found")
+        require_own_page(page, current_user)
         
         # Build query based on filters
         query = {"page_id": ObjectId(page_id)}
@@ -268,13 +277,15 @@ async def get_page_versions_endpoint(
             }
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"💥 Error fetching versions: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to fetch versions: {str(e)}")
 
 # ✅ ENHANCED ENDPOINT: Get specific version by ID WITH DETAILED INFO
 @router.get("/versions/{version_id}")
-async def get_version_by_id(version_id: str, current_user: dict = Depends(lambda: None)):
+async def get_version_by_id(version_id: str, current_user = Depends(get_current_user)):
     """Get a specific page version by ID WITH SMART VERSIONING DETAILS"""
     try:
         version = versions_collection.find_one({"_id": ObjectId(version_id)})
@@ -283,6 +294,7 @@ async def get_version_by_id(version_id: str, current_user: dict = Depends(lambda
         
         # Get page info
         page = get_tracked_page(str(version["page_id"]))
+        require_own_page(page, current_user)
         
         # ✅ ADDED: Calculate significance analysis if not already present
         significance_score = version.get("change_significance_score")
@@ -318,13 +330,15 @@ async def get_version_by_id(version_id: str, current_user: dict = Depends(lambda
             "metadata": version.get("metadata", {})
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"💥 Error fetching version: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to fetch version: {str(e)}")
 
 # ✅ EXISTING ENDPOINTS (keep these as they are)
 @router.post("/check", response_model=FactCheckResponse)
-async def fact_check_page(request: FactCheckRequest, current_user: dict = Depends(lambda: None)):
+async def fact_check_page(request: FactCheckRequest, current_user = Depends(get_current_user)):
     """Perform fact checking on a page version"""
     try:
         fact_check_service = FactCheckService()
@@ -335,8 +349,7 @@ async def fact_check_page(request: FactCheckRequest, current_user: dict = Depend
             raise HTTPException(status_code=404, detail="Page version not found")
         
         page = get_tracked_page(str(version["page_id"]))
-        if not page:
-            raise HTTPException(status_code=404, detail="Page not found")
+        require_own_page(page, current_user)
         
         text_content = version.get("text_content", "")
         print(f"🔍 DEBUG: Starting fact check on {len(text_content)} chars of content")
@@ -357,12 +370,14 @@ async def fact_check_page(request: FactCheckRequest, current_user: dict = Depend
         
         return response
         
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"💥 Fact checking failed: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Fact checking failed: {str(e)}")
 
 @router.post("/check-direct", response_model=FactCheckResponse)
-async def fact_check_direct_content(request: dict, current_user: dict = Depends(lambda: None)):
+async def fact_check_direct_content(request: dict, current_user = Depends(get_current_user)):
     """Perform fact checking on directly provided text content"""
     try:
         fact_check_service = FactCheckService()
@@ -371,7 +386,8 @@ async def fact_check_direct_content(request: dict, current_user: dict = Depends(
         text_content = request.get("content", "")
         page_url = request.get("page_url", "Direct input")
         page_title = request.get("page_title", "User provided content")
-        user_email = request.get("user_email")
+        # Only ever email the signed-in user; the address sent by the client just means "yes, email me"
+        user_email = current_user.email if request.get("user_email") else None
         
         if not text_content.strip():
             raise HTTPException(status_code=400, detail="Content cannot be empty")
@@ -405,7 +421,8 @@ async def fact_check_direct_content(request: dict, current_user: dict = Depends(
                     "inconclusive_claims": len([r for r in fact_check_results if r.verdict == Verdict.UNVERIFIED])
                 }
                 
-                email_sent = send_fact_check_email(
+                email_sent = await asyncio.to_thread(
+                    send_fact_check_email,
                     to_email=user_email,
                     page_title=page_title,
                     page_url=page_url,
@@ -428,7 +445,7 @@ async def fact_check_direct_content(request: dict, current_user: dict = Depends(
 
 # ✅ ENHANCED ENDPOINT: Compare versions WITH SIGNIFICANCE ANALYSIS AND AI SUMMARY
 @router.post("/compare", response_model=DiffResponse)
-async def compare_versions(request: DiffRequest, current_user: dict = Depends(lambda: None)):
+async def compare_versions(request: DiffRequest, current_user = Depends(get_current_user)):
     """Compare two page versions and show differences WITH SIGNIFICANCE ANALYSIS AND AI SUMMARY"""
     try:
         old_version = versions_collection.find_one({"_id": ObjectId(request.old_version_id)})
@@ -445,6 +462,7 @@ async def compare_versions(request: DiffRequest, current_user: dict = Depends(la
         
         # Get page details for AI summary
         page = get_tracked_page(str(old_version["page_id"]))
+        require_own_page(page, current_user)
         page_title = page.get("display_name") or page.get("url", "") if page else ""
         page_url = page.get("url", "") if page else ""
         
@@ -491,18 +509,19 @@ async def compare_versions(request: DiffRequest, current_user: dict = Depends(la
             ai_summary=ai_summary
         )
         
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"💥 Comparison failed: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Comparison failed: {str(e)}")
 
 # ✅ NEW ENDPOINT: Get versioning statistics
 @router.get("/pages/{page_id}/versioning-stats")
-async def get_versioning_stats(page_id: str, current_user: dict = Depends(lambda: None)):
+async def get_versioning_stats(page_id: str, current_user = Depends(get_current_user)):
     """Get versioning statistics and efficiency metrics"""
     try:
         page = get_tracked_page(page_id)
-        if not page:
-            raise HTTPException(status_code=404, detail="Page not found")
+        require_own_page(page, current_user)
         
         # Get all versions
         all_versions = list(versions_collection.find(
@@ -545,6 +564,8 @@ async def get_versioning_stats(page_id: str, current_user: dict = Depends(lambda
             )
         }
         
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"💥 Error getting versioning stats: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Failed to get versioning stats: {str(e)}")
@@ -566,33 +587,3 @@ def _generate_versioning_recommendations(total: int, significant: int, efficienc
         recommendations.append("Versioning efficiency is excellent!")
     
     return recommendations
-
-@router.get("/debug-serb")
-async def debug_serp_integration():
-    """Debug SERP API integration"""
-    try:
-        fact_check_service = FactCheckService()
-        print("🔄 DEBUG: Created fresh FactCheckService instance for debug")
-        
-        config_status = fact_check_service.check_serp_status()
-        
-        test_claim = {
-            "text": "Python 3.6 offers 50% better performance than Python 2.7",
-            "type": ClaimType.PERFORMANCE,
-            "technical_indicators": {
-                "technologies": ["python"],
-                "versions": ["3.6", "2.7"],
-                "numbers": ["50%"]
-            }
-        }
-        
-        result = await fact_check_service.verify_claim_enhanced(test_claim)
-        
-        return {
-            "config_status": config_status,
-            "test_claim": test_claim["text"],
-            "result": result
-        }
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Debug endpoint failed: {str(e)}")

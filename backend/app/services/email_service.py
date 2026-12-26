@@ -1,4 +1,5 @@
 # backend/app/services/email_service.py
+import asyncio
 import os
 import logging
 import resend  # Added Resend import
@@ -43,7 +44,7 @@ async def send_email(to_email: str, subject: str, html: str, text: Optional[str]
             if text:
                 params["text"] = text
                 
-            response = resend.Emails.send(params)
+            response = await asyncio.to_thread(resend.Emails.send, params)
             logger.info(f"✅ Email sent via Resend to {to_email}, ID: {response['id']}")
             
             # Also print to console for debugging (without full content)
@@ -74,9 +75,10 @@ def print_fallback_email(to_email: str, subject: str, html: str, text: Optional[
     print("=" * 60)
     print(f"To: {to_email}")
     print(f"Subject: {subject}")
-    if text:
-        print(f"Text:\n{text}")
-    print(f"HTML preview:\n{html[:200]}...")
+    if mode == "Console Only":  # local development; never log codes or reset links from a live send
+        if text:
+            print(f"Text:\n{text}")
+        print(f"HTML preview:\n{html[:200]}...")
     print("=" * 60)
 
 async def send_mfa_email(to_email: str, mfa_code: str, user_email: str):
@@ -196,7 +198,6 @@ async def send_reset_email(to_email: str, reset_token: str, user_email: str):
     reset_url = f"{FRONTEND_URL}/reset-password/{reset_token}"
     
     # DEBUG PRINT
-    print(f"\n🔗 DEBUG: FULL RESET URL = {reset_url}\n")
     
     subject = "Reset Your FreshLense Password"
     html = f"""

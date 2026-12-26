@@ -129,15 +129,15 @@ class DiffService:
         
         for tag, i1, i2, j1, j2 in differ.get_opcodes():
             if tag == 'equal':
-                highlighted_old_words.extend(old_words[i1:i2])
-                highlighted_new_words.extend(new_words[j1:j2])
+                highlighted_old_words.extend(escape(w) for w in old_words[i1:i2])
+                highlighted_new_words.extend(escape(w) for w in new_words[j1:j2])
             elif tag == 'replace':
                 # Highlight removed words in old text
                 for word in old_words[i1:i2]:
                     if word.strip():  # Only highlight non-whitespace
                         highlighted_old_words.append(f'<span class="removed-word">{escape(word)}</span>')
                     else:
-                        highlighted_old_words.append(word)
+                        highlighted_old_words.append(word)  # whitespace only
                 
                 # Highlight added words in new text
                 for word in new_words[j1:j2]:
@@ -150,7 +150,7 @@ class DiffService:
                     if word.strip():
                         highlighted_old_words.append(f'<span class="removed-word">{escape(word)}</span>')
                     else:
-                        highlighted_old_words.append(word)
+                        highlighted_old_words.append(word)  # whitespace only
             elif tag == 'insert':
                 for word in new_words[j1:j2]:
                     if word.strip():
@@ -177,7 +177,7 @@ class DiffService:
                         highlighted_words.append(word)
                 highlighted_lines.append(''.join(highlighted_words))
             else:
-                highlighted_lines.append(line)
+                highlighted_lines.append(line)  # blank line: whitespace only
         
         return ''.join(highlighted_lines)
     
@@ -198,7 +198,7 @@ class DiffService:
                         highlighted_words.append(word)
                 highlighted_lines.append(''.join(highlighted_words))
             else:
-                highlighted_lines.append(line)
+                highlighted_lines.append(line)  # blank line: whitespace only
         
         return ''.join(highlighted_lines)
     
@@ -596,8 +596,8 @@ class DiffService:
             if tag == 'equal':
                 for i in range(i1, i2):
                     side_by_side.append({
-                        "old_line": old_lines[i],
-                        "new_line": new_lines[j1 + (i - i1)],
+                        "old_line": escape(old_lines[i]),
+                        "new_line": escape(new_lines[j1 + (i - i1)]),
                         "type": "unchanged",
                         "old_line_num": i + 1,
                         "new_line_num": j1 + (i - i1) + 1

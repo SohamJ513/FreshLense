@@ -1,5 +1,6 @@
 from fastapi import HTTPException, Depends, status
 from fastapi.security import OAuth2PasswordBearer
+from calendar import timegm
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 import jwt
@@ -16,7 +17,11 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 # JWT Configuration
-SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
+SECRET_KEY = os.getenv("SECRET_KEY")
+# Refuse to run with a missing or publicly known key: anyone could forge logins with it
+if not SECRET_KEY or SECRET_KEY in ("your-secret-key-change-in-production",
+                                    "your-super-secret-jwt-key-here-change-in-production"):
+    raise RuntimeError("Set the SECRET_KEY environment variable to a long random value")
 ALGORITHM = "HS256"
 # ✅ INCREASED TOKEN EXPIRY TO 24 HOURS FOR TESTING
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", 1440))  # 24 hours default
@@ -201,6 +206,12 @@ def get_token_expiry_info(token: str) -> Dict[str, Any]:
     return {"valid": False, "expires_at": None, "time_remaining_seconds": 0}
 
 # ✅ ADDED: get_current_user dependency function - UPDATED
+def token_is_stale(payload: Dict[str, Any], user: Dict[str, Any]) -> bool:
+    """True if the password changed after this token was issued."""
+    changed = user.get("password_changed_at")
+    return bool(changed) and payload.get("iat", 0) < timegm(changed.utctimetuple())
+
+
 async def get_current_user(token: str = Depends(oauth2_scheme)):
     """Get current user from JWT token - Returns User model object"""
     credentials_exception = HTTPException(
@@ -246,7 +257,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
 
     # Get user as dictionary from database
     user_dict = get_user_by_email(email)
-    if not user_dict:
+    if not user_dict or token_is_stale(payload, user_dict):
         logger.warning(f"User not found for email: {email}")
         raise credentials_exception
     

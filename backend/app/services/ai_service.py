@@ -1,4 +1,5 @@
 # backend/app/services/ai_service.py
+import asyncio
 import os
 import json
 import logging
@@ -56,7 +57,8 @@ class AIService:
             prompt = self._create_summary_prompt(old_content, new_content, page_title, url)
             
             # Call Groq
-            response = self.client.chat.completions.create(
+            response = await asyncio.to_thread(
+                self.client.chat.completions.create,
                 model=self.model,
                 messages=[
                     {

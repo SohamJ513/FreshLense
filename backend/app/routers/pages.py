@@ -110,74 +110,6 @@ async def get_user_pages(
     
     return pages
 
-@router.get("/{page_id}")
-async def get_page(
-    page_id: str,
-    current_user = Depends(get_current_user)
-):
-    """
-    Get a single page by ID
-    
-    Returns:
-    - Page object
-    """
-    # Validate page_id format
-    if not ObjectId.is_valid(page_id):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid page ID format"
-        )
-    
-    # Extract user ID
-    user_id = extract_user_id(current_user)
-    
-    # Get the page
-    page = page_service.get_page(page_id, user_id)
-    
-    if not page:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Page not found"
-        )
-    
-    return page
-
-@router.delete("/{page_id}")
-async def delete_page(
-    page_id: str,
-    current_user = Depends(get_current_user)
-):
-    """
-    Delete a page by ID
-    
-    Returns:
-    - Success message
-    """
-    # Validate page_id format
-    if not ObjectId.is_valid(page_id):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid page ID format"
-        )
-    
-    # Extract user ID
-    user_id = extract_user_id(current_user)
-    
-    # Delete the page
-    success = page_service.delete_page(page_id, user_id)
-    
-    if not success:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Page not found or you don't have permission to delete it"
-        )
-    
-    return {"success": True, "message": "Page deleted successfully"}
-
-# ================================================
-# VERSION MANAGEMENT ENDPOINTS
-# ================================================
-
 @router.get("/{page_id}/versions")
 async def get_page_versions(
     page_id: str,
@@ -429,7 +361,7 @@ async def regenerate_version_summary(
     prev_version = db.page_versions.find_one({
         "page_id": ObjectId(page_id),
         "timestamp": {"$lt": version["timestamp"]}
-    }).sort("timestamp", -1)
+    }, sort=[("timestamp", -1)])
     
     if not prev_version:
         raise HTTPException(
@@ -525,7 +457,7 @@ async def compare_versions(
     diff_service = DiffService()
     
     # Calculate diff
-    diff_result = diff_service.calculate_diff(
+    diff_result = diff_service.get_side_by_side_diff(
         version1.get("text_content", ""),
         version2.get("text_content", "")
     )

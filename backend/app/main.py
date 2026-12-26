@@ -3,7 +3,7 @@ from fastapi import FastAPI, HTTPException, Depends, status, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from bson import ObjectId
 import asyncio
 import logging
@@ -65,7 +65,7 @@ from .database import (
     get_db, versions_collection, pages_collection, change_logs_collection
 )
 from .scheduler import MonitoringScheduler
-from .crawler import ContentFetcher
+from .crawler import ContentFetcher, is_public_url
 
 # ✅ Import routers
 from .routers import fact_check, auth, pages, analytics, user  # ✅ ADDED user router
@@ -152,10 +152,12 @@ crawler = ContentFetcher()
 versioning_service = VersioningService()
 
 # -------------------- Page Models --------------------
+MAX_PAGES_PER_USER = 50
+
 class TrackedPageCreate(BaseModel):
     url: str
     display_name: Optional[str] = None
-    check_interval_minutes: int = 1440
+    check_interval_minutes: int = Field(1440, ge=60)  # the UI offers 1 hour and up
 
 class TrackedPageResponse(BaseModel):
     id: str
@@ -183,7 +185,7 @@ class ChangeLogResponse(BaseModel):
     id: str
     page_id: str
     user_id: str
-    type: str
+    type: str = "content_change"  # older scheduler entries have none
     timestamp: datetime
     description: Optional[str] = None
     semantic_similarity_score: Optional[float] = None
@@ -378,7 +380,16 @@ async def create_page(
         "check_interval_minutes": page.check_interval_minutes
     }
     
+    if not await asyncio.to_thread(is_public_url, page.url):
+        raise HTTPException(status_code=400, detail="Enter a public web address starting with http:// or https://")
+    if get_tracked_page_by_url(page.url, user_id):
+        raise HTTPException(status_code=409, detail="You are already tracking this page")
+    if get_user_page_count(user_id) >= MAX_PAGES_PER_USER:
+        raise HTTPException(status_code=400, detail=f"You can track up to {MAX_PAGES_PER_USER} pages")
+
     new_page = create_tracked_page(page_data, user_id)
+    if not new_page:
+        raise HTTPException(status_code=409, detail="Could not add this page")
     
     # Schedule page
     try:
@@ -409,6 +420,7 @@ async def delete_page(page_id: str, current_user = Depends(get_current_user)):
     # Delete all versions first
     db = get_db()
     db.page_versions.delete_many({"page_id": ObjectId(page_id)})
+    db.change_logs.delete_many({"page_id": ObjectId(page_id)})
     
     # Then delete the page
     success = delete_tracked_page(page_id)
@@ -454,26 +466,6 @@ async def get_page(page_id: str, current_user = Depends(get_current_user)):
 
 # Note: The versions endpoint is now handled by the pages router
 # This endpoint is kept for backward compatibility
-@app.get("/api/pages/{page_id}/versions", response_model=List[PageVersionResponse])
-async def get_versions(page_id: str, current_user = Depends(get_current_user)):
-    user_id = get_user_id_from_current_user(current_user)
-    
-    try:
-        ObjectId(page_id)
-    except:
-        raise HTTPException(status_code=400, detail="Invalid page ID")
-    page = get_tracked_page(page_id)
-    if not page or str(page["user_id"]) != user_id:
-        raise HTTPException(status_code=404, detail="Page not found")
-    versions = get_page_versions(page_id)
-    
-    # Add AI summary info
-    for v in versions:
-        v['has_ai_summary'] = 'ai_summary' in v
-    
-    return [normalize_doc(v) for v in versions]
-
-# -------------------- Change Logs Routes --------------------
 @app.get("/api/changes", response_model=List[ChangeLogResponse])
 async def get_my_changes(current_user = Depends(get_current_user)):
     user_id = get_user_id_from_current_user(current_user)
@@ -500,7 +492,7 @@ async def crawl_page_by_id(
         raise HTTPException(status_code=404, detail="Page not found")
 
     try:
-        html_content, text_content = crawler.fetch_and_extract(page["url"])
+        html_content, text_content = await asyncio.to_thread(crawler.fetch_and_extract, page["url"])
         if not html_content:
             raise HTTPException(status_code=400, detail="Failed to fetch content from URL")
 
@@ -531,6 +523,8 @@ async def crawl_page_by_id(
             "ai_summary_generated": generate_ai_summary
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -546,96 +540,6 @@ async def get_ai_status(current_user = Depends(get_current_user)):
     }
 
 # -------------------- Debug & Test Routes --------------------
-@app.get("/api/debug/email-config")
-async def debug_email_config():
-    """Debug endpoint to check email configuration"""
-    email_enabled = os.getenv("EMAIL_ENABLED", "true").lower() == "true"
-    resend_api_key = os.getenv("RESEND_API_KEY")
-    
-    return {
-        "email_enabled": email_enabled,
-        "resend_api_key_configured": bool(resend_api_key),
-        "resend_api_key_length": len(resend_api_key) if resend_api_key else 0,
-        "resend_from_email": os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev"),
-        "scheduler_email_enabled": getattr(monitoring_scheduler, 'email_enabled', 'Unknown'),
-        "scheduler_running": monitoring_scheduler.is_running,
-        "timestamp": datetime.utcnow().isoformat()
-    }
-
-@app.post("/api/test/email")
-async def test_email_send(request: Request):
-    """Test email sending manually"""
-    try:
-        import resend
-        resend_api_key = os.getenv("RESEND_API_KEY")
-        
-        if not resend_api_key:
-            return {
-                "success": False,
-                "error": "RESEND_API_KEY not configured",
-                "message": "Add RESEND_API_KEY to your .env file"
-            }
-        
-        resend.api_key = resend_api_key
-        
-        data = await request.json()
-        test_email = data.get("email", "test@example.com")
-        
-        from_email = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev")
-        
-        params = {
-            "from": f"FreshLense Test <{from_email}>",
-            "to": [test_email],
-            "subject": "FreshLense Email Test",
-            "html": f"""
-            <!DOCTYPE html>
-            <html>
-            <body style="font-family: Arial, sans-serif; padding: 20px;">
-                <h2>FreshLense Email System Test</h2>
-                <p>If you receive this email, your FreshLense email system is working correctly!</p>
-                <div style="background: #f0f9ff; padding: 15px; border-radius: 8px; margin: 15px 0;">
-                    <p><strong>System Status:</strong> Operational</p>
-                    <p><strong>Test Time:</strong> {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}</p>
-                </div>
-                <p>You will now receive:</p>
-                <ul>
-                    <li>Direct fact-check results</li>
-                    <li>Page change notifications</li>
-                    <li>AI-powered change summaries</li>
-                </ul>
-            </body>
-            </html>
-            """,
-            "text": f"""FreshLense Email Test
-
-If you receive this email, your FreshLense email system is working correctly!
-
-System Status: Operational
-Test Time: {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}
-
-You will now receive:
-- Direct fact-check results
-- Page change notifications
-- AI-powered change summaries
-
-This is a test email from FreshLense."""
-        }
-        
-        response = resend.Emails.send(params)
-        return {
-            "success": True,
-            "email_id": response['id'],
-            "recipient": test_email,
-            "message": f"Test email sent to {test_email}",
-            "timestamp": datetime.utcnow().isoformat()
-        }
-    except Exception as e:
-        return {
-            "success": False,
-            "error": str(e),
-            "message": "Failed to send test email. Check RESEND_API_KEY configuration."
-        }
-
 # -------------------- Health Check --------------------
 @app.get("/api/health")
 async def health_check():
@@ -663,8 +567,6 @@ async def root():
         "endpoints": {
             "documentation": "/docs",
             "health": "/api/health",
-            "ai_status": "/api/ai/status",
-            "email_config": "/api/debug/email-config",
-            "test_email": "POST /api/test/email"
+            "ai_status": "/api/ai/status"
         }
     }

@@ -2,13 +2,33 @@
 import requests
 from bs4 import BeautifulSoup, Comment
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
+import ipaddress
+import socket
 from typing import Optional, Tuple
 import re
 import logging
 
 # Set up logger for this module
 logger = logging.getLogger(__name__)
+
+MAX_PAGE_BYTES = 5 * 1024 * 1024
+MAX_REDIRECTS = 5
+
+
+def is_public_url(url: str) -> bool:
+    """True only for http(s) URLs whose host resolves to public internet addresses."""
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or None, proto=socket.IPPROTO_TCP)
+        addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+        # shortcut: requests resolves the name again, so DNS rebinding is possible; pin the IP if that matters
+        return bool(addresses) and all(a.is_global and not a.is_multicast for a in addresses)
+    except (ValueError, OSError):
+        return False
+
 
 class ContentFetcher:
     def __init__(self):
@@ -17,6 +37,27 @@ class ContentFetcher:
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36 FreshLenseBot/1.0'
         })
         self.domain_delays = {}  # Track last request time per domain
+
+    def _get_public(self, url: str):
+        """GET that checks every redirect hop and caps the size. None if not allowed."""
+        for _ in range(MAX_REDIRECTS + 1):
+            if not is_public_url(url):
+                logger.warning(f"Refused to fetch a non-public address: {url}")
+                return None
+            response = self.session.get(url, timeout=15, allow_redirects=False, stream=True)
+            if response.is_redirect:
+                url = urljoin(url, response.headers["location"])
+                response.close()
+                continue
+            body = bytearray()
+            for chunk in response.iter_content(65536):
+                body.extend(chunk)
+                if len(body) > MAX_PAGE_BYTES:
+                    response.close()
+                    return None
+            response._content = bytes(body)
+            return response
+        return None
 
     def fetch_url(self, url: str, max_retries: int = 3) -> Optional[str]:
         """Fetch HTML content from a URL with retries and error handling"""
@@ -35,7 +76,9 @@ class ContentFetcher:
         for attempt in range(max_retries):
             try:
                 logger.debug(f"🌐 Fetching {url} (attempt {attempt + 1})")
-                response = self.session.get(url, timeout=15, allow_redirects=True)
+                response = self._get_public(url)
+                if response is None:
+                    return None
                 response.raise_for_status()
                 
                 # Check content type

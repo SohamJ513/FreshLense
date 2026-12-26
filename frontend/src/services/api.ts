@@ -76,15 +76,6 @@ const getAuthorizationHeader = (): string | null => {
   return String(authHeader);
 };
 
-// Helper function to safely get substring of Authorization header
-const getAuthHeaderSubstring = (start: number, end: number): string => {
-  const authHeader = getAuthorizationHeader();
-  if (!authHeader || typeof authHeader !== 'string') {
-    return 'NOT SET';
-  }
-  return authHeader.substring(start, end) + '...';
-};
-
 // ✅ Request interceptor for auth token - WITH DEBUG LOGGING
 api.interceptors.request.use(
   (config) => {
@@ -152,13 +143,10 @@ api.interceptors.response.use(
       
       // Safely get token from localStorage
       const storedToken = localStorage.getItem('token');
-      console.log(`  - Token in localStorage:`, storedToken ? `${storedToken.substring(0, 30)}...` : 'Missing');
       
       // Safely get axios Authorization header
       const axiosHeader = getAuthorizationHeader();
-      console.log(`  - Axios defaults Authorization:`, axiosHeader ? `${axiosHeader.substring(0, 50)}...` : 'NOT SET');
       
-      console.log(`  - Request headers sent:`, JSON.stringify(error.config?.headers, null, 2));
       console.log(`  - Error detail:`, error.response?.data);
       
       // Check if there's a mismatch between localStorage and axios
@@ -410,7 +398,8 @@ export const authAPI = {
     console.log(`[Auth] Using API URL: ${API_BASE_URL}/auth/login`);
     return api.post<LoginResponse | MFALoginResponse>('/auth/login', {
       email: credentials.email,
-      password: credentials.password
+      password: credentials.password,
+      mfa_session_token: localStorage.getItem('mfa_session_token') || undefined
     });
   },
 
@@ -644,15 +633,11 @@ export const tokenUtils = {
   },
   
   setToken: (token: string): void => {
-    console.log(`[Token] Setting token: ${token.substring(0, 20)}...`);
     localStorage.setItem('token', token);
     
     // Update axios defaults
     api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
     console.log(`[Token] Axios defaults updated`);
-    
-    const authHeader = getAuthorizationHeader();
-    console.log(`[Token] New axios Authorization:`, authHeader ? `${authHeader.substring(0, 50)}...` : 'NOT SET');
   },
   
   removeToken: (): void => {
@@ -767,10 +752,6 @@ export const tokenUtils = {
     console.log(`🔍 [Token Debug] === START ===`);
     const token = localStorage.getItem('token');
     console.log(`  - Token in localStorage:`, token ? `Present (${token.length} chars)` : 'Missing');
-    console.log(`  - Token preview:`, token ? `${token.substring(0, 50)}...` : 'Missing');
-    
-    const authHeader = getAuthorizationHeader();
-    console.log(`  - Axios Authorization header:`, authHeader ? `${authHeader.substring(0, 50)}...` : 'NOT SET');
     
     const mfaSessionToken = localStorage.getItem('mfa_session_token');
     console.log(`  - MFA Session Token:`, mfaSessionToken ? 'Present' : 'Missing');

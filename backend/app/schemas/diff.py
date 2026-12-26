@@ -1,5 +1,5 @@
 # backend/app/schemas/diff.py
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional, Tuple, Dict, Any
 from datetime import datetime
 from enum import Enum
@@ -166,7 +166,7 @@ class ChangeMetrics(BaseModel):
 class PageUpdate(BaseModel):
     """Schema for updating page details"""
     display_name: Optional[str] = None
-    check_interval_hours: Optional[int] = None
+    check_interval_hours: Optional[int] = Field(None, ge=1)
     
     class Config:
         json_encoders = {

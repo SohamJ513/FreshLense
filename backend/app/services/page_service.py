@@ -12,6 +12,10 @@ from ..database import (
 )
 
 class PageService:
+    def get_page(self, page_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        """The stored document, only if this user owns it."""
+        return pages_collection.find_one({"_id": ObjectId(page_id), "user_id": ObjectId(user_id)})
+
     def get_page_by_id(self, page_id: str, user_id: str) -> Optional[TrackedPage]:
         """Get a page by ID and user ID"""
         try:

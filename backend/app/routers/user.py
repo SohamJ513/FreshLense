@@ -20,7 +20,7 @@ from ..schemas.user import (
     NotificationSettingsResponse,
     DeleteAccountRequest
 )
-from ..utils.security import get_current_user, verify_password, get_password_hash
+from ..utils.security import get_current_user, verify_password
 from ..services.email_service import send_account_deletion_email
 
 router = APIRouter(prefix="/api/user", tags=["user"])
@@ -28,20 +28,21 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/profile", response_model=UserProfileResponse)
-async def get_user_profile(current_user = Depends(get_current_user)):
+async def read_profile(current_user = Depends(get_current_user)):
     """
     Get current user's profile information
     """
     try:
         # current_user is already a dict from get_current_user
-        user_id = current_user.get("_id") if isinstance(current_user, dict) else getattr(current_user, "_id", None)
+        user_id = current_user.id
         
+        stored = get_user_by_email(current_user.email)  # the User model has no display_name or mfa_enabled
         return {
             "id": str(user_id),
-            "email": current_user.get("email") if isinstance(current_user, dict) else current_user.email,
-            "display_name": current_user.get("display_name") if isinstance(current_user, dict) else getattr(current_user, "display_name", None),
-            "created_at": current_user.get("created_at") if isinstance(current_user, dict) else current_user.created_at,
-            "mfa_enabled": current_user.get("mfa_enabled", False) if isinstance(current_user, dict) else current_user.mfa_enabled,
+            "email": stored["email"],
+            "display_name": stored.get("display_name"),
+            "created_at": stored.get("created_at") or current_user.created_at,
+            "mfa_enabled": stored.get("mfa_enabled", False),
         }
     except Exception as e:
         logger.error(f"Error getting user profile: {e}")
@@ -52,7 +53,7 @@ async def get_user_profile(current_user = Depends(get_current_user)):
 
 
 @router.put("/profile")
-async def update_user_profile(
+async def save_profile(
     request: UpdateProfileRequest,
     current_user = Depends(get_current_user)
 ):
@@ -60,7 +61,7 @@ async def update_user_profile(
     Update user's profile information (display name)
     """
     try:
-        user_id = current_user.get("_id") if isinstance(current_user, dict) else getattr(current_user, "_id", None)
+        user_id = current_user.id
         
         success = update_user_profile(user_id, request.display_name)
         
@@ -100,16 +101,13 @@ async def change_user_password(
         # Verify current password
         if not verify_password(current_password, stored_password):
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
+                status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect"
             )
         
-        # Hash new password
-        hashed_new_password = get_password_hash(new_password)
-        
         # Update password in database
-        user_id = current_user.get("_id") if isinstance(current_user, dict) else getattr(current_user, "_id", None)
-        success = update_user_password(user_id, hashed_new_password)
+        user_id = current_user.id
+        success = update_user_password(user_id, new_password)  # hashes it once
         
         if not success:
             raise HTTPException(
@@ -135,7 +133,7 @@ async def get_user_settings(current_user = Depends(get_current_user)):
     """
     try:
         notification_prefs = current_user.get("notification_preferences", {}) if isinstance(current_user, dict) else current_user.notification_preferences
-        mfa_enabled = current_user.get("mfa_enabled", False) if isinstance(current_user, dict) else current_user.mfa_enabled
+        mfa_enabled = get_user_by_email(current_user.email).get("mfa_enabled", False)
         
         return {
             "email_alerts": notification_prefs.get("email_alerts", True),
@@ -152,7 +150,7 @@ async def get_user_settings(current_user = Depends(get_current_user)):
 
 
 @router.put("/settings/notifications")
-async def update_notification_settings(
+async def save_notification_settings(
     request: NotificationSettingsRequest,
     current_user = Depends(get_current_user)
 ):
@@ -160,7 +158,7 @@ async def update_notification_settings(
     Update user's notification preferences
     """
     try:
-        user_id = current_user.get("_id") if isinstance(current_user, dict) else getattr(current_user, "_id", None)
+        user_id = current_user.id
         
         notification_prefs = {
             "email_alerts": request.email_alerts,
@@ -188,14 +186,14 @@ async def update_notification_settings(
 
 
 @router.delete("/account")
-async def delete_user_account(
+async def remove_account(
     current_user = Depends(get_current_user)
 ):
     """
     Permanently delete user account and all associated data
     """
     try:
-        user_id = current_user.get("_id") if isinstance(current_user, dict) else getattr(current_user, "_id", None)
+        user_id = current_user.id
         user_email = current_user.get("email") if isinstance(current_user, dict) else current_user.email
         
         # Delete all user data
